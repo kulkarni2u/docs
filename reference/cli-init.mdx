@@ -1,0 +1,97 @@
+---
+title: "sarathi init — Generate and Bootstrap a Policy Pack"
+sidebarTitle: "sarathi init"
+description: "sarathi init inspects your repo and auto-generates a policy pack. Key flags: path (target directory), --ncp (bootstrap NCP alongside the pack)."
+---
+
+`sarathi init` is the starting point for every new Sarathi-backed project. It inspects your repository, interviews you about your workflow preferences, generates a complete policy pack, validates what it produced, and seeds the pack with an initial evolution baseline — all in a single command. You run it once per project; after that, your policy pack evolves incrementally through the LEARN phase and the `sarathi proposals` workflow.
+
+## Synopsis
+
+```bash
+sarathi init [path] [--ncp] [--engine path]
+```
+
+## Arguments and Flags
+
+<ParamField path="path" type="string" optional>
+  Target directory for the policy pack. Sarathi creates a `policy-pack/` subdirectory inside this path. Defaults to `.` (the current working directory) when omitted.
+</ParamField>
+
+<ParamField query="--ncp" type="flag" optional>
+  Bootstrap NCP (Neural Context Protocol) alongside the policy pack. When you pass this flag, Sarathi creates a `.ncp/` directory in your project root in addition to the standard `policy-pack/` files. NCP must be installed before you run `sarathi init --ncp`; if it is not found, the command fails with a clear error message.
+
+  Install NCP first:
+  ```bash
+  pip install neural-context-protocol
+  # or, as an optional Sarathi extra:
+  pip install sarathi[ncp]
+  ```
+</ParamField>
+
+<ParamField query="--engine" type="string" optional>
+  Engine type to use for initialization. Defaults to `markdown` (the built-in Markdown-based policy engine). You only need this flag if you are targeting a non-default engine type.
+</ParamField>
+
+## What `sarathi init` Does
+
+Initialization runs through five phases in order:
+
+1. **Inspect** — Sarathi scans the target directory: detected languages, build tools, existing CI configuration, and any Sarathi artifacts already present.
+2. **Interview** — Sarathi prompts you for project-specific preferences (complexity thresholds, review strictness, escalation budgets, and so on). Existing files are never overwritten; only missing files are created.
+3. **Generate** — Sarathi writes the full canonical `policy-pack/` file set from its built-in templates, pre-populated with the values collected during the interview step.
+4. **Validate** — The freshly generated pack is validated automatically, equivalent to running `sarathi validate ./policy-pack`.
+5. **Evolve** — An initial evolution baseline is written so the LEARN phase has a reference point to compare against from the very first run.
+
+## Example Invocations
+
+```bash
+# Initialize a policy pack in the current directory
+sarathi init .
+
+# Initialize a policy pack in a specific project directory
+sarathi init /path/to/project
+
+# Initialize and bootstrap NCP alongside the policy pack
+sarathi init . --ncp
+```
+
+## Generated Files
+
+After a successful `sarathi init ./my-new-project`, the target directory contains:
+
+```
+my-new-project/
+└── policy-pack/
+    ├── complexity.md
+    ├── commands.md
+    ├── conventions.md
+    ├── escalation.md
+    ├── model-routing.md
+    ├── review.md
+    ├── skills.md
+    └── task-tracking.md
+```
+
+Each file controls a distinct aspect of the lifecycle:
+
+| File | Controls |
+|------|----------|
+| `complexity.md` | Thresholds that classify tasks as LOW, MEDIUM, or HIGH |
+| `commands.md` | Build, test, and lint commands run during Verify |
+| `conventions.md` | Coding conventions and style rules surfaced to agents |
+| `escalation.md` | Retry budgets and severity thresholds per phase |
+| `model-routing.md` | Provider selection and NCP transport configuration |
+| `review.md` | Review strictness, acceptance criteria, and scoring thresholds |
+| `skills.md` | Agent skill references and capability declarations |
+| `task-tracking.md` | Task-graph patterns and graph execution settings |
+
+<Note>
+`sarathi init` also writes provider-native permission config files automatically, sourced from the `permissions.md` policy you define:
+
+- **`.claude/settings.json`** — tool-use permissions for Claude Code
+- **`~/.codex/config.yaml`** — permission profile for the Codex CLI
+- **`opencode.json`** — tool permissions for OpenCode
+
+These files pre-declare the exact permission surface each provider is allowed to operate within. No runtime permission-bypass flags are used.
+</Note>

@@ -1,0 +1,72 @@
+---
+title: "Sarathi Harness Engine: Pre-Declared Execution Contracts"
+sidebarTitle: "Harness Engine"
+description: "The Sarathi Harness Engine compiles a HarnessConfig before every task, pre-declaring context scope, permissions, agent assignment, and quality targets."
+---
+
+Sarathi is not just a workflow runner — it is a **Harness Engine**. The distinction matters: before any model call is made, Sarathi compiles a `HarnessConfig` that pre-declares exactly what context the agent is allowed to see, what actions it is permitted to take, which agent will do the work, and what quality bar the result must clear. This contract is serializable, diffable, and versionable, which means you can inspect it, store it alongside task artifacts, and compare it across runs to understand exactly why a task was executed the way it was.
+
+## The HarnessConfig
+
+The HarnessConfig is compiled at ROUTE time — the very first phase of every task. It is a complete execution contract for that task, assembled from the task's `TaskClass`, your policy pack settings, and the current state of the harness cache.
+
+A compiled HarnessConfig contains:
+
+- **Context scope** — how broadly the agent is allowed to read the workspace (e.g. `targeted` for a patch, `full` for a greenfield build).
+- **Permission surface** — the pre-declared set of operations the agent may perform, including whether human approval is required before dispatch.
+- **Agent assignment** — the resolved provider (e.g. `claude`, `local`) chosen based on the task class's `agent_preference`.
+- **Quality targets** — the set of `QualitySignalDef` objects that `measure_outcome()` will evaluate after the task completes.
+- **Assembly mode** — whether the config was built fresh, reused from cache, or force-rebuilt because of irreversible side effects.
+
+## Assembly Modes
+
+The engine caches HarnessConfigs by `TaskClass` to avoid redundant assembly work. The mode used for each task is recorded in the config and visible in the task audit trail.
+
+| Mode | When It Applies | Behavior |
+|---|---|---|
+| **STANDARD** | First task of a given class in the current session. | Full build: context scope, permissions, agent binding, and quality signals are all assembled from scratch and stored in cache. |
+| **FAST** | A cached config already exists for this task class. | Skeleton is reused from cache; only identity fields (`harness_id`, `task_id`, `assembled_at`, `trace_id`) are refreshed. |
+| **DEEP** | Any `mutation/*` or `evolution/*` class, always. | Always rebuilds from scratch — irreversible side effects demand a fresh context assessment every time, regardless of cache state. |
+
+## TrustGate (NCP Mode)
+
+When NCP (Neural Context Protocol) is enabled, Sarathi runs a formal context handshake immediately after ROUTE. The TrustGate evaluates whether the context keys the agent needs are fresh and trustworthy, then returns one of three verdicts. The engine applies an arbitration matrix to decide what happens next.
+
+| Gate Result | Task Class | Engine Action |
+|---|---|---|
+| `PASS` | Any | Execute normally — proceed to BRAINSTORM. |
+| `WARN` | `query` / `analysis` | Execute flagged — `stale_keys` are recorded in the harness config but execution continues. |
+| `WARN` | `mutation/*` / `evolution/*` | Block until NCP refreshes the stale context — irreversible classes cannot proceed with stale keys. |
+| `BLOCK` | Any | Abort the task and escalate directly to LEARN, bypassing all intermediate phases. |
+
+<Note>
+The TrustGate only applies when NCP is enabled. Without NCP, Sarathi uses its native context adapters and skips the handshake entirely. Run `sarathi init --ncp` to bootstrap NCP support in your project.
+</Note>
+
+## Quality Signals
+
+After every task completes, `measure_outcome()` extracts real quality signals from the phase artifacts produced during the run. No mock values are used — every signal is derived from evidence the engine actually collected.
+
+| Signal | Extracted From |
+|---|---|
+| `test_pass_rate` | VERIFY `command_succeeded`; falls back to `coverage / 100` if the command result is unavailable. |
+| `blast_radius` | Computed as `1.0 − review_score` from the REVIEW `review_verdict`. A lower score means a larger blast radius. |
+| `accuracy` | REVIEW `review_verdict.score` — how closely the implementation matches the specification. |
+| `relevance` | REVIEW `review_verdict.score` — how well the output addresses the original task description. |
+| `token_cost` | Sum of `dispatch_usage.total_tokens` across all phases in the run. |
+| `latency` | Wall-clock time from `assembled_at` to task completion, in milliseconds. |
+| `rollback_triggered` | Any phase that produced a `recovery_actions` or `rollback_triggered` artifact during the run. |
+
+## The LEARN Phase and Policy Evolution
+
+The LEARN phase is where the Harness Engine closes its feedback loop. After measuring the outcome, it feeds the `HarnessOutcome` into the **Evolver**, which compares each quality signal against the per-`TaskClass` baseline stored in `learnings.md`.
+
+When a signal deviates from its baseline by more than **10%**, the Evolver generates a `PolicyProposal` record. You can review pending proposals, accept them into your policy pack, or reject them with a reason:
+
+```bash
+sarathi proposals                                       # list pending proposals
+sarathi proposals --accept <proposal_id>                # apply to policy pack
+sarathi proposals --reject <proposal_id> --reason "Already covered"
+```
+
+This learn-evolve loop is how Sarathi becomes operationally expert over time: each task run contributes measured evidence that can tighten the rules governing the next one.

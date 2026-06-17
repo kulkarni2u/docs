@@ -1,0 +1,93 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "name": "Sarathi",
+  "theme": "aspen",
+  "colors": {
+    "primary": "#5B4CF5",
+    "light": "#EEF0FF",
+    "dark": "#1A1340"
+  },
+  "favicon": "/favicon.svg",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/lifecycle",
+              "concepts/policy-packs",
+              "concepts/harness-engine",
+              "concepts/task-classes"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/init-project",
+              "guides/running-tasks",
+              "guides/task-management",
+              "guides/policy-proposals",
+              "guides/ncp-integration",
+              "guides/agent-integrations"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/policy-pack-reference",
+              "configuration/model-routing",
+              "configuration/workflow-patterns",
+              "configuration/permissions"
+            ]
+          },
+          {
+            "group": "Interfaces",
+            "pages": [
+              "interfaces/terminal-ui",
+              "interfaces/mcp-server",
+              "interfaces/python-api"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "CLI Reference",
+            "pages": [
+              "reference/cli-overview",
+              "reference/cli-init",
+              "reference/cli-run",
+              "reference/cli-status",
+              "reference/cli-proposals"
+            ]
+          },
+          {
+            "group": "Troubleshooting",
+            "pages": [
+              "troubleshooting/common-issues",
+              "troubleshooting/provider-errors"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/kulkarni2u/Sarathi"
+    }
+  }
+}

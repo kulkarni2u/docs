@@ -1,0 +1,190 @@
+---
+title: "Fix Common Sarathi Installation and Runtime Issues"
+sidebarTitle: "Common Issues"
+description: "Fix the most common Sarathi issues: command not found, missing policy pack, validation failures, hung tasks, and Python import errors."
+---
+
+Sarathi issues usually fall into one of a few well-known patterns: installation problems that leave the CLI off your PATH, a missing or incomplete policy pack, validation results that need editing before a run can proceed, tasks that pause mid-flight and need a nudge to continue, or import errors when you use the Python API directly. Work through the relevant accordion below to get back on track.
+
+<AccordionGroup>
+
+  <Accordion title='"Command not found: sarathi"'>
+    Your shell cannot find the `sarathi` binary because it is not on your `PATH`. This happens when the package was not installed into the active Python environment or the environment's `bin/` directory is not in your shell's `PATH`.
+
+    **Fix — reinstall into the active environment:**
+
+    ```bash
+    python3 -m pip install -e /path/to/Sarathi
+    ```
+
+    **Fix — run without installing:**
+
+    If you do not want to modify your environment, invoke the CLI directly through the Python module:
+
+    ```bash
+    python3 -m src.cli --help
+    ```
+  </Accordion>
+
+  <Accordion title='"No policy pack found"'>
+    Sarathi requires a policy-pack directory to know how to route, build, and review your task. If you have not created one yet, or if you are running `sarathi run` without pointing it at an existing pack, you will see this error.
+
+    **Fix — initialize a policy pack in the current directory:**
+
+    ```bash
+    sarathi init .
+    ```
+
+    Then pass the path explicitly when you run a task:
+
+    ```bash
+    sarathi run "Your task description" --policy-pack ./policy-pack
+    ```
+
+    If you already have a policy pack somewhere else, use `--policy-pack <path>` to point Sarathi at it rather than re-initializing.
+  </Accordion>
+
+  <Accordion title="Validation fails — DRIFT or TODO results">
+    Running `sarathi validate ./policy-pack` can produce two failure markers:
+
+    - **DRIFT** — a policy file contains a claim that does not match what the Sarathi engine expects. This usually means a field was edited manually and the value is no longer recognized.
+    - **TODO** — a required input section in a policy file is still empty or uses the placeholder text from the init template.
+
+    **Fix — run validation in verbose mode to see exactly which file and field is flagged:**
+
+    ```bash
+    sarathi validate ./policy-pack --verbose
+    ```
+
+    Open the flagged file, correct the DRIFT value or fill in the TODO section, then revalidate:
+
+    ```bash
+    sarathi validate ./policy-pack
+    ```
+
+    Aim for output like `Summary: 8 PASS, 0 DRIFT, 0 TODO` before running any tasks.
+  </Accordion>
+
+  <Accordion title="Task hangs at a phase">
+    A task that stops advancing is usually paused waiting for human approval, held by a `pause_execution` signal from the current phase, or blocked by a provider subprocess that has not returned.
+
+    **Check what phase the task is waiting on:**
+
+    ```bash
+    sarathi status <task_id>
+    ```
+
+    **Resume the task:**
+
+    ```bash
+    sarathi resume <task_id>
+    ```
+
+    **Fix — provider subprocess timeout:**
+
+    If the task is stuck because the provider CLI is taking longer than Sarathi's default thread-level timeout (300 seconds) allows, increase the timeout before retrying:
+
+    ```bash
+    export SARATHI_DISPATCH_TIMEOUT=600
+    sarathi resume <task_id>
+    ```
+
+    Set `SARATHI_DISPATCH_TIMEOUT` higher for complex tasks that call large models with long generation times.
+  </Accordion>
+
+  <Accordion title="Python API ImportError">
+    When you import Sarathi's engine directly (for example, `from src.engine import Engine`), Python must be able to find the `src` package. If the package is not installed or your virtual environment is not active, you will get an `ImportError`.
+
+    **Fix — activate your virtual environment:**
+
+    ```bash
+    source .venv/bin/activate
+    ```
+
+    **Fix — set `PYTHONPATH` if you are not using a virtual environment:**
+
+    ```bash
+    export PYTHONPATH="${PYTHONPATH}:/path/to/Sarathi"
+    ```
+
+    You can verify the fix by running a quick import check:
+
+    ```bash
+    python3 -c "from src.engine import Engine; print('OK')"
+    ```
+  </Accordion>
+
+  <Accordion title='"[ncp] NCP not available, using native adapters"'>
+    This is **not an error**. Sarathi checked for `.ncp/run.py` in your project root, did not find it, and automatically fell back to native adapters. Native adapters handle context compilation, persistence, and artifact storage for the vast majority of tasks.
+
+    **If you want NCP**, install it and bootstrap it into your project:
+
+    ```bash
+    pip install neural-context-protocol
+    ncp --version
+    sarathi init --ncp
+    ```
+
+    After that, run a dry-run to confirm Sarathi detects it:
+
+    ```bash
+    sarathi run --dry-run "test" --policy-pack ./policy-pack
+    # Expect: "[ncp] NCP detected, using NCP adapters"
+    ```
+
+    **If you do not need NCP**, suppress the informational message by forcing native adapters explicitly:
+
+    ```bash
+    sarathi run --no-ncp "Your task description"
+    ```
+  </Accordion>
+
+  <Accordion title="Task token budget exhausted (on_exhausted: pause)">
+    When `on_exhausted: pause` is set in your escalation policy and a task reaches its token budget ceiling, Sarathi pauses the task at the next phase boundary rather than aborting it. The partial run is preserved and fully resumable.
+
+    **Resume the paused task:**
+
+    ```bash
+    sarathi resume <task_id>
+    ```
+
+    **Increase the budget for future runs:**
+
+    Open `policy-pack/escalation.md` and raise the `budget.max_total_tokens` value:
+
+    ```bash
+    # Edit escalation.md and increase:
+    # budget:
+    #   max_total_tokens: <higher value>
+    ```
+
+    Revalidate after editing:
+
+    ```bash
+    sarathi validate ./policy-pack --verbose
+    ```
+  </Accordion>
+
+  <Accordion title='Verify phase reports "unverified"'>
+    By default, the Verify phase does **not** execute shell commands. This is intentional — Sarathi never fabricates pass or fail signals. Without execution enabled, Verify records the phase as `unverified` rather than guessing an outcome.
+
+    **Fix — set `SARATHI_EXEC_COMMANDS` before running:**
+
+    ```bash
+    export SARATHI_EXEC_COMMANDS=1
+    sarathi run "Your task description" --policy-pack ./policy-pack
+    ```
+
+    You can also set the working directory and a command timeout:
+
+    ```bash
+    export SARATHI_EXEC_COMMANDS=1
+    export SARATHI_WORKDIR=/path/to/repo
+    export SARATHI_COMMAND_TIMEOUT=600
+    sarathi run "Your task description" --policy-pack ./policy-pack
+    ```
+
+    With `SARATHI_EXEC_COMMANDS=1` set, Verify runs the `test.command` declared in your `commands.md` policy file and reports real, measured results.
+  </Accordion>
+
+</AccordionGroup>

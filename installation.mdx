@@ -1,0 +1,151 @@
+---
+title: "Install Sarathi: Core CLI, TUI, MCP Server, and NCP"
+sidebarTitle: "Installation"
+description: "Install the Sarathi CLI, then add optional extras — Terminal UI, MCP stdio server, and NCP persistent-memory integration — as needed."
+---
+
+Sarathi ships as a standard Python package. The core install gives you the `sarathi` CLI, the Harness Engine, and everything you need to initialize policy packs and run tasks. Optional extras add the Terminal UI, MCP server, NCP integration, and development tooling — install only what you need.
+
+## Requirements
+
+- **Python 3.10 or later** — Sarathi requires `>=3.10` as declared in `pyproject.toml`
+- **pip** — standard Python package installer
+- A supported operating system: macOS, Linux, or Windows
+
+<Tabs>
+  <Tab title="From clone (editable install)">
+    An editable install keeps Sarathi's source on disk and lets any changes you make to the source take effect immediately — without reinstalling. This is the recommended method for most users.
+
+    ```bash
+    git clone https://github.com/kulkarni2u/Sarathi.git
+    cd Sarathi
+
+    python3 -m venv .venv
+    source .venv/bin/activate   # Windows: .venv\Scripts\activate
+
+    python3 -m pip install -e .
+    ```
+
+    Declared dependencies (`PyYAML>=6.0.1` and `httpx>=0.27.0`) install automatically.
+  </Tab>
+  <Tab title="From wheel">
+    If you have a built wheel file (for example from a release artifact), install it directly:
+
+    ```bash
+    python3 -m pip install sarathi-*.whl
+    ```
+
+    To install into a virtual environment first:
+
+    ```bash
+    python3 -m venv .venv
+    source .venv/bin/activate   # Windows: .venv\Scripts\activate
+
+    python3 -m pip install sarathi-*.whl
+    ```
+  </Tab>
+</Tabs>
+
+## Verify the installation
+
+After installing, confirm that the CLI entry points are available:
+
+```bash
+sarathi --help
+```
+
+Expected output:
+
+```
+usage: sarathi [-h] {init,validate,tui,run,list,log,status,resume,proposals,reuse,agents,...} ...
+
+Sarathi - Workflow orchestration framework
+```
+
+Sarathi installs two CLI entry points you interact with directly:
+
+| Entry point | What it does |
+|-------------|-------------|
+| `sarathi` | Main CLI — initialize, validate, run tasks, manage history, proposals, and the TUI |
+| `sarathi-mcp` | MCP stdio server — exposes Sarathi tools to any MCP-compatible client |
+
+<Note>
+  `sarathi-mcp` is installed with the core package but requires the `[mcp]` optional extra to function correctly. See the table below.
+</Note>
+
+## Optional extras
+
+Install extras with `pip install -e ".[extra]"` (editable) or `pip install "sarathi[extra]"` (wheel). You can combine multiple extras in a single install:
+
+```bash
+python3 -m pip install -e ".[tui,mcp]"
+```
+
+| Extra | Install command | What it adds | Dependencies |
+|-------|----------------|-------------|--------------|
+| `tui` | `pip install -e ".[tui]"` | Textual-based Terminal UI (`sarathi tui`) | `textual>=0.90.0`, `rich>=13.0.0` |
+| `mcp` | `pip install -e ".[mcp]"` | MCP stdio server (`sarathi-mcp`) | `mcp>=1.0` |
+| `ncp` | `pip install -e ".[ncp]"` | NCP integration for persistent cross-session memory | `neural-context-protocol` |
+| `dev` | `pip install -e ".[dev]"` | Test suite and code-quality tools | `pytest>=7.4`, `pytest-asyncio>=0.23`, `black`, `mypy` |
+
+### Terminal UI
+
+The TUI gives you a chat-first interface for running and monitoring tasks, browsing task history, and reviewing policy proposals — all without leaving your terminal.
+
+```bash
+python3 -m pip install -e ".[tui]"
+
+sarathi tui                         # open the chat prompt
+sarathi tui --task <id>             # open directly in the task panel
+sarathi tui --workspace <path>      # operate on a specific repo
+```
+
+### MCP Server
+
+The MCP server exposes Sarathi as an MCP stdio server so MCP clients (Claude Code, Codex, and others) can run tasks, check status, resume runs, and manage policy proposals natively.
+
+```bash
+python3 -m pip install -e ".[mcp]"
+
+sarathi-mcp
+```
+
+Register Sarathi with Claude Code in one command:
+
+```bash
+claude mcp add sarathi -- sarathi-mcp
+```
+
+### NCP integration
+
+NCP (Neural Context Protocol) is an optional sidecar that adds persistent cross-session memory, cross-agent context passing for dynamic workflow patterns, and per-node cost tracking. Sarathi works fully without it — native adapters handle all context compilation and artifact storage locally.
+
+```bash
+python3 -m pip install -e ".[ncp]"
+
+# Bootstrap NCP into your project
+sarathi init --ncp
+```
+
+<Note>
+  Sarathi auto-detects NCP on startup by checking for `.ncp/run.py` in your project root. If the file is found, NCP adapters are used automatically — no `--ncp` flag required. If the message `[ncp] NCP not available, using native adapters` appears, that is not an error; it simply means NCP has not been bootstrapped into that project.
+</Note>
+
+## Updating Sarathi
+
+For an editable install, pull the latest changes and your installation updates automatically:
+
+```bash
+cd Sarathi
+git pull
+```
+
+For a wheel install, download the new wheel and reinstall:
+
+```bash
+python3 -m pip install --force-reinstall sarathi-*.whl
+```
+
+<Warning>
+  After updating, re-run `sarathi validate ./policy-pack` on any existing projects. New Sarathi versions may add required policy-pack sections that your existing files do not yet contain.
+</Warning>

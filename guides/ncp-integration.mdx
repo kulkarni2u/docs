@@ -1,0 +1,113 @@
+---
+title: "Add NCP for Persistent Cross-Session Memory in Sarathi"
+sidebarTitle: "NCP Integration"
+description: "Neural Context Protocol (NCP) is an optional Sarathi add-on that adds persistent memory, cross-agent context passing, and per-node cost tracking."
+---
+
+Sarathi works fully without NCP — native adapters handle context compilation, persistence, and artifact storage locally, and most single-session tasks need nothing more. NCP (Neural Context Protocol) is a separate sidecar tool that you can add when you need memory that survives across sessions, richer context inside dynamic workflow patterns, or per-node token cost tracking against a central store.
+
+## What NCP adds
+
+When NCP is active, it replaces Sarathi's native adapters with NCP-backed services that provide:
+
+- **Persistent cross-session memory** — agents recall findings and outcomes from prior runs rather than starting cold each session
+- **Cross-agent whispers for FANOUT and CLASSIFY branches** — branch agents automatically receive context passed down from their parent node
+- **Pattern-aware context for SYNTHESIZE and JUDGE nodes** — sibling outputs are fetched and surfaced automatically before synthesis or adjudication
+- **Per-node token cost tracking** — actual token spend is logged back to NCP on a per-node basis rather than relying on local estimates
+
+## When you need NCP
+
+| Scenario | Without NCP | With NCP |
+|----------|-------------|----------|
+| Single-session tasks | Full functionality | Same |
+| Dynamic workflow patterns (FANOUT, CLASSIFY, LOOP) | No cross-node context, no whispers | Branch agents receive parent context |
+| Multi-session tasks | Each session starts cold | Prior findings persist across sessions |
+| Cost reporting | Local estimates only | Per-node actuals logged |
+
+## Setup
+
+<Steps>
+  <Step title="Install NCP">
+    Install NCP alongside Sarathi using the extras shorthand, or install the package on its own:
+
+    ```bash
+    pip install sarathi[ncp]
+    ```
+
+    ```bash
+    pip install neural-context-protocol
+    ```
+  </Step>
+  <Step title="Bootstrap NCP into your project">
+    Run `sarathi init` with the `--ncp` flag. This creates a `.ncp/` directory at your project root, including the `run.py` entry point that Sarathi looks for at startup:
+
+    ```bash
+    sarathi init --ncp
+    ```
+  </Step>
+  <Step title="Verify auto-detection">
+    Confirm that Sarathi finds the `.ncp/run.py` file and switches to NCP adapters. Use a dry run so no real work is dispatched:
+
+    ```bash
+    sarathi run --dry-run "test" --policy-pack ./policy-pack
+    ```
+
+    Look for the line `[ncp] NCP detected, using NCP adapters` in the output. If you see `[ncp] NCP not available, using native adapters` instead, check that `.ncp/run.py` exists in your project root and that `ncp` is on your `PATH`.
+  </Step>
+  <Step title="Run a task — NCP activates automatically">
+    Once `.ncp/run.py` is present, you do not need any extra flags. Sarathi detects NCP on every startup and uses it automatically:
+
+    ```bash
+    sarathi run "Add authentication" --policy-pack ./policy-pack
+    ```
+  </Step>
+</Steps>
+
+## Transport modes
+
+Sarathi can reach NCP in two ways depending on whether you are running locally or against a shared team instance:
+
+| Mode | How it works | When to use |
+|------|-------------|-------------|
+| `direct` (default) | Sarathi forks `.ncp/run.py` as a subprocess | Local development, single machine |
+| `mcp` | Sarathi sends JSON-RPC to an NCP HTTP server at `--ncp-endpoint` | Remote NCP server, team-shared instance |
+
+## Forcing NCP on or off
+
+Auto-detection covers most cases, but you can override it explicitly with two flags:
+
+- `--ncp` — force NCP on; Sarathi will fail at startup if NCP is unavailable
+- `--no-ncp` — force native adapters regardless of whether `.ncp/run.py` is present
+
+```bash
+sarathi run --ncp "task description"
+sarathi run --no-ncp "task description"
+```
+
+## MCP mode
+
+To connect Sarathi to an NCP server running elsewhere on your network, pass `--ncp-mode mcp` together with `--ncp-endpoint`:
+
+```bash
+sarathi run --ncp --ncp-mode mcp --ncp-endpoint http://ncp.internal:4242/mcp "task description"
+```
+
+The NCP server must already be running and reachable at the endpoint before you invoke `sarathi run`.
+
+## Dynamic patterns without NCP
+
+If your `policy-pack/workflow-patterns.md` enables dynamic patterns but NCP is not active, those patterns still execute — they just receive no memory from surrounding nodes:
+
+- **FANOUT / CLASSIFY** branches execute normally but get no whisper context from the parent
+- **SYNTHESIZE** nodes dispatch without pre-fetched branch outputs in their context window
+- **LOOP_GATE** iterations begin without prior-iteration findings in memory
+
+For single-session tasks this is usually acceptable. For long-running or multi-session workflows with patterns enabled, NCP is strongly recommended.
+
+<Warning>
+  Passing `--ncp-router` enables whisper-based cross-phase signaling. This activates cross-phase coordination that allows nodes in different phases to pass context to one another. Only enable it when your workflow intentionally spans multiple phases with shared state.
+</Warning>
+
+<Note>
+  Sarathi auto-detects NCP by checking for `.ncp/run.py` in the project root at startup. If the file is present, NCP adapters are used automatically — no flag is required. Running `sarathi init --ncp` is the standard way to create that file.
+</Note>

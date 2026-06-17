@@ -1,0 +1,59 @@
+---
+title: "Task Classes: Routing, Agent Selection, and Permissions"
+sidebarTitle: "Task Classes"
+description: "Sarathi classifies every task into one of 12 TaskClasses at ROUTE time, driving agent selection, permission scope, and assembly defaults."
+---
+
+The first thing Sarathi does with any task is classify it. At ROUTE time, the engine maps your task description to one of 12 `TaskClass` values, and that classification drives every downstream decision: which agent gets assigned, what permissions are pre-declared, whether the task needs human approval before it runs, and whether the HarnessConfig is built fresh or pulled from cache. Understanding task classes helps you predict how Sarathi will handle your work — and how to write task descriptions that route correctly.
+
+## The 12 TaskClasses
+
+TaskClasses are grouped into five families based on what kind of work they represent.
+
+| Family | TaskClass | Description |
+|---|---|---|
+| **Read-only** | `query` | Answering a question about the codebase or project without making any changes. |
+| **Read-only** | `analysis` | Deeper investigation — tracing a bug, mapping dependencies, or producing a report. |
+| **Code changes** | `codegen/greenfield` | Building something new from scratch with no existing code to constrain it. |
+| **Code changes** | `codegen/refactor` | Restructuring existing code while preserving its behavior. |
+| **Code changes** | `codegen/patch` | A targeted fix to an existing, known location. |
+| **Mutations** | `mutation/config` | Changing configuration files — environment variables, feature flags, settings. |
+| **Mutations** | `mutation/infra` | Infrastructure changes via tools like Terraform or Kubernetes manifests. |
+| **Mutations** | `mutation/data` | Data migrations, schema changes, or transformations with persistence side effects. |
+| **Orchestration** | `orchestration/pipeline` | Wiring together a multi-step automated pipeline or workflow. |
+| **Orchestration** | `orchestration/delegation` | Delegating a unit of work to a sub-agent or external system. |
+| **Self-improvement** | `evolution/harness` | Modifying Sarathi's own harness configuration or policy pack. |
+| **Self-improvement** | `evolution/context` | Updating context artifacts — learnings, baselines, or memory records. |
+
+## Agent Selection
+
+Each TaskClass carries an `agent_preference` that the engine resolves to a concrete provider at assembly time. After ROUTE, every subsequent dispatch in the task automatically uses the resolved agent unless your policy explicitly overrides it for a specific phase.
+
+| Preference | Resolved Agent | Typical Classes |
+|---|---|---|
+| `fastest` | `local` | `query` |
+| `balanced` | `local` | `analysis`, `codegen/patch`, `codegen/refactor` |
+| `highest_capability` | `claude` | `codegen/greenfield`, `mutation/*`, `evolution/*` |
+| `sarathi_native` | `local` | `orchestration/*` |
+
+`balanced` and `fastest` both resolve to `local`, which means "no strong preference — let provider-config routing in `model-routing.md` decide." For tasks that need the most capable model available, `highest_capability` resolves to `claude` by default.
+
+## Permission Scope
+
+Every TaskClass pre-declares a permission surface before any agent is invoked. The permission scope is part of the compiled `HarnessConfig` and is visible in the task audit trail.
+
+- **`mutation/*` classes** (`mutation/config`, `mutation/infra`, `mutation/data`) carry an `IRREVERSIBLE` side-effect class and automatically require human approval before dispatch. The engine will not proceed past the approval gate without an explicit confirmation.
+- **`evolution/*` classes** (`evolution/harness`, `evolution/context`) also carry `IRREVERSIBLE` and require human approval — self-modification changes are treated with the same caution as infrastructure mutations.
+- **`codegen/*` and read-only classes** do not require pre-approval by default, though your `permissions.md` file can add approval gates for specific providers.
+
+`IRREVERSIBLE` operations also auto-require a confirmation step before the first dispatch, separate from the human approval gate. This gives you two explicit checkpoints before any destructive change is made.
+
+## Assembly Mode Defaults
+
+TaskClass also determines the HarnessConfig assembly mode. Mutation and evolution classes always trigger `DEEP` assembly — the engine rebuilds the entire harness config from scratch for every run rather than reusing a cached version. This ensures that a fresh context assessment is performed before any irreversible action is taken.
+
+Read-only and code change classes use `STANDARD` on first run and `FAST` on cache hits, which keeps routine tasks efficient without sacrificing the harness contract.
+
+<Warning>
+`mutation/*` and `evolution/*` classes always use **DEEP** assembly mode and **require human approval** before dispatch. If you are running tasks in a non-interactive environment (CI, automated pipelines), make sure your task descriptions do not accidentally route into these classes — use `--dry-run` to check the classification before committing to a run.
+</Warning>

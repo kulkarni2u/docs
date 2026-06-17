@@ -1,0 +1,152 @@
+---
+title: "Diagnose and Fix Sarathi Provider Failures and NCP Errors"
+sidebarTitle: "Provider Errors"
+description: "Fix Sarathi provider failures — NCP errors, auth failures, provider offline, native CLI failures, and review-blocking spec drift."
+---
+
+Sarathi classifies provider failures and carries that context forward into recovery retries, so when a provider CLI fails, the verify and review phases know why. Understanding how Sarathi categories these failures — and what it does automatically — helps you fix real problems faster without second-guessing benign fallbacks.
+
+## Provider failure classifications
+
+When a native CLI bridge returns an error, Sarathi records one of three failure classes in the dispatch evidence:
+
+| Classification | Meaning |
+|---|---|
+| `auth` | The provider CLI could not authenticate — an API key or credential is missing or expired. |
+| `provider_offline` | The provider CLI was not found on `PATH` or did not respond. |
+| `native_cli_failure` | The CLI was found and invoked, but returned a non-success exit code or malformed output. |
+
+Verify and review retries carry these classified failure reasons forward as provider context. Sarathi also auto-falls back to native adapters if NCP fails mid-run; when that happens, `compilation.ncp_fallback: true` appears in the context pack summary for the affected nodes.
+
+<AccordionGroup>
+
+  <Accordion title="Claude not found / auth failure">
+    Sarathi's Claude bridge calls `claude -p {prompt} --output-format json` and expects the Claude Code CLI to be on your `PATH`. If the binary is missing or your API credentials are not configured, the dispatch fails with an `auth` or `provider_offline` classification.
+
+    **Verify the CLI is installed and reachable:**
+
+    ```bash
+    claude --version
+    ```
+
+    If that command fails, install the Claude Code CLI and make sure its install directory is in your `PATH`.
+
+    **Check your `model-routing.md` policy file:**
+
+    The provider declaration must match:
+
+    ```bash
+    # policy-pack/model-routing.md should contain:
+    # provider: claude
+    ```
+
+    After fixing, revalidate your policy pack:
+
+    ```bash
+    sarathi validate ./policy-pack --verbose
+    ```
+  </Accordion>
+
+  <Accordion title="Copilot auth failure">
+    Sarathi's Copilot bridge calls `gh copilot -- -p {prompt}` through the GitHub CLI. If `gh` has not been authenticated, the bridge fails with an `auth` classification.
+
+    **Authenticate the GitHub CLI first:**
+
+    ```bash
+    gh auth login
+    ```
+
+    **Verify the Copilot extension is installed and responsive:**
+
+    ```bash
+    gh copilot --version
+    ```
+
+    If `gh copilot` is not recognized, install the GitHub Copilot CLI extension through `gh extension install`.
+  </Accordion>
+
+  <Accordion title="OpenCode server not running">
+    Sarathi integrates with OpenCode through an HTTP bridge. Unlike the Claude and Copilot bridges, which invoke CLI binaries directly, the OpenCode provider connects to a running `opencode serve` process. If the server is not up when Sarathi dispatches a task, the bridge cannot reach it.
+
+    **Start the OpenCode server before running Sarathi tasks:**
+
+    ```bash
+    opencode serve
+    ```
+
+    Leave the server running in a separate terminal session. Sarathi will create a session and read the SSE stream from it when a task is dispatched to the OpenCode provider.
+  </Accordion>
+
+  <Accordion title='"NCP get_context failed" or "NCP write_memory failed"'>
+    These messages mean NCP is installed and detected, but a specific operation failed at runtime. This is different from NCP being absent — Sarathi found `.ncp/run.py` but the process or server returned an error.
+
+    **Check NCP's own status:**
+
+    ```bash
+    .ncp/run.py status
+    ```
+
+    **Fix — missing execute permission:**
+
+    ```bash
+    chmod +x .ncp/run.py
+    ```
+
+    **Fix — MCP mode with no server running:**
+
+    If you are using `--ncp-mode mcp`, the NCP server must be running at the configured endpoint before you start a Sarathi task. Start the NCP MCP server first, then run your task.
+
+    **Automatic fallback:**
+
+    Sarathi falls back to native adapters automatically when NCP errors occur mid-run. You will see `compilation.ncp_fallback: true` in the context pack summary for any node that was affected. The task can continue and complete; you do not need to restart from scratch.
+  </Accordion>
+
+  <Accordion title="Review blocked by spec drift">
+    When a provider emits structured `spec_trace` data — acceptance-criterion references that map `AC-*` IDs to exact code regions — Sarathi uses those references to compute AC coverage precisely. If any `spec_trace` reference is explicitly failing or an acceptance criterion has no coverage evidence at all, Sarathi treats this as review-blocking spec drift: the review is rejected and the unit is requeued to `in_progress`.
+
+    This is intentional behavior, not a bug. Sarathi will not auto-approve a review when the provider's own structured evidence says the implementation is incomplete.
+
+    **How to resolve:**
+
+    1. Run `sarathi status <task_id>` to read the review findings and identify which AC references are failing or uncovered.
+    2. Fix the implementation to satisfy the flagged acceptance criteria.
+    3. Re-run the task — Sarathi will pick up the requeued unit and attempt the review again with the updated implementation.
+
+    ```bash
+    sarathi status <task_id>
+    # Read the review findings for failing AC-* references
+    # Fix the implementation
+    sarathi resume <task_id>
+    ```
+  </Accordion>
+
+  <Accordion title='"SARATHI_DISPATCH_TIMEOUT" firing before subprocess completes'>
+    Sarathi imposes a thread-level timeout on provider subprocess calls. The default is 300 seconds (`SARATHI_DISPATCH_TIMEOUT`). If you are running a real provider CLI (Claude, Copilot, OpenCode, Codex) on a complex task, the subprocess may legitimately need more time than the default allows, causing the dispatch to fail before the provider returns a result.
+
+    **Fix — raise the timeout before running:**
+
+    ```bash
+    export SARATHI_DISPATCH_TIMEOUT=600
+    sarathi run "Your task description" --policy-pack ./policy-pack
+    ```
+
+    Set it higher for tasks that call large models or generate substantial output. You can also declare the timeout directly in your `model-routing.md` policy file:
+
+    ```bash
+    # policy-pack/model-routing.md
+    # providers:
+    #   claude:
+    #     type: command
+    #     timeout_seconds: 600
+    ```
+  </Accordion>
+
+</AccordionGroup>
+
+<Note>
+  Recovery loops carry provider context forward. When Sarathi triggers a verify or review retry after a provider failure, the retry knows the classified failure reason — `auth`, `provider_offline`, or `native_cli_failure` — and passes that context into recovery actions and retry guidance. You do not need to re-diagnose the failure manually on each retry attempt.
+</Note>
+
+<Tip>
+  Run `sarathi status <task_id>` after any provider failure to see the full escalation summary, the current recovery actions recorded against the task, and the task graph state. This gives you a clear picture of exactly where the failure occurred and what Sarathi has already attempted before you decide on next steps.
+</Tip>

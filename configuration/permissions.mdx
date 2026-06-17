@@ -1,0 +1,107 @@
+---
+title: "Configure AI Provider Permissions for Sarathi Agents"
+sidebarTitle: "Permissions"
+description: "Declare allowed tools for each AI provider in permissions.md. Sarathi auto-writes native config files for Claude, Codex, and OpenCode from one source."
+---
+
+`permissions.md` is the single source of truth for what each AI provider is allowed to do inside your repository. Instead of maintaining separate configuration files for every tool you use — Claude Code's `settings.json`, Codex's `config.yaml`, and OpenCode's `opencode.json` — you declare all provider permissions in one place, and Sarathi writes the native config files automatically when you run `sarathi init`. This means your team's permission surface is version-controlled, auditable, and consistent across every machine that runs the project.
+
+## How `sarathi init` writes provider configs
+
+When `sarathi init` processes `permissions.md`, it immediately writes provider-native configuration files for every provider listed:
+
+| Config file | Provider | What it does |
+|------------|---------|-------------|
+| `.claude/settings.json` | Claude Code | Populates the `permissions.allow` list — no runtime flags needed to allow the declared tools |
+| `~/.codex/config.yaml` | Codex | Sets `full-auto: true` — auto-approves tool calls without requiring a sandbox bypass flag |
+| `opencode.json` | OpenCode | Sets `autoapprove: true` — auto-approves tool calls for the declared tool set |
+
+<Note>
+`~/.codex/config.yaml` is written to the user's home directory because Codex does not support per-project configuration files. All other provider configs are written inside the project root.
+</Note>
+
+## Example `permissions.md`
+
+The following is the full permissions configuration from the Sarathi EXAMPLE policy pack:
+
+```yaml
+permissions:
+  claude:
+    allowed_tools:
+      - Bash
+      - Read
+      - Write
+      - Edit
+      - Glob
+      - Grep
+```
+
+Add a new provider key (for example, `codex:` or `opencode:`) with its own `allowed_tools` list to grant permissions to additional providers. Only providers listed in `permissions.md` receive a generated config file.
+
+## Auto-written config file formats
+
+After `sarathi init` processes the example `permissions.md` above, it writes the following files:
+
+**`.claude/settings.json`** — Claude Code permissions
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep"
+    ]
+  }
+}
+```
+
+**`~/.codex/config.yaml`** — Codex auto-approval
+
+```yaml
+full-auto: true
+```
+
+**`opencode.json`** — OpenCode auto-approval
+
+```json
+{
+  "autoapprove": true
+}
+```
+
+<Note>
+No runtime permission-bypass flags are used. Permissions are declared statically in `permissions.md` and baked into the provider config files at `sarathi init` time. This means the permission surface is fixed and auditable — it does not change between runs unless you explicitly edit `permissions.md` and re-initialize.
+</Note>
+
+## Editing permissions
+
+To update the tool allowlist for any provider:
+
+1. Open `policy-pack/permissions.md` in your editor.
+2. Add, remove, or modify entries in the `allowed_tools` list for the relevant provider.
+3. Re-run `sarathi init` to regenerate all provider config files from the updated `permissions.md`.
+
+```bash
+sarathi init .
+```
+
+The regenerated config files will reflect your changes immediately for any new agent session started after the init.
+
+<Warning>
+Tasks with a task class of `mutation/*` or `evolution/*` always require explicit human approval before dispatch, regardless of what is declared in `permissions.md`. The permissions file controls which tools an agent may use; it does not override the task-class-level approval gate that Sarathi enforces for irreversible operations.
+</Warning>
+
+## Cascade scheduling
+
+Workspace policy packs can opt into cascade scheduling by adding the following to any policy file (or to a dedicated `graph_execution` section):
+
+```yaml
+graph_execution:
+  auto_schedule_ready_nodes: true
+```
+
+When this is enabled, approving the task graph immediately starts all ready root units. As each unit completes and unblocks downstream nodes, those downstream units start automatically without requiring another manual schedule action. This is useful for long task graphs with many sequential dependencies — you approve the graph once and Sarathi drives it to completion, escalating to you only when a human-approval gate is encountered.

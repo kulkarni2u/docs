@@ -1,0 +1,101 @@
+---
+title: "Configure AI Model and Provider Routing in Sarathi"
+sidebarTitle: "Model Routing"
+description: "Set which AI provider handles each task or phase in Sarathi's model-routing.md, with support for Claude, Codex, Copilot, OpenCode, and custom executables."
+---
+
+Sarathi routes every dispatched work unit through a **provider** — the AI backend or CLI bridge that receives the prompt, runs the agent, and returns a structured result. You declare which provider to use (and when to override it per phase) in a single file: `policy-pack/model-routing.md`. This keeps routing decisions explicit, version-controlled, and auditable alongside the rest of your policy pack rather than buried in environment flags or framework internals.
+
+## The `model-routing.md` file
+
+The file has two top-level sections. The `provider` key names the default provider for all phases. The optional `phase_providers` map lets you route specific phases to a different provider — for example, sending Build work to Claude while routing Review to Codex.
+
+```yaml
+provider: local
+
+# Example per-phase overrides (uncomment and adapt):
+# phase_providers:
+#   Build: claude
+#   Review: codex
+```
+
+Sarathi reads this file at startup. If you change the provider, re-run any pending tasks with `sarathi resume` to pick up the new routing — already-dispatched phase work uses the provider that was active when the phase started.
+
+## Available providers
+
+| Provider | How Sarathi invokes it | Notes |
+|----------|----------------------|-------|
+| `local` | Deterministic built-in engine | Default for all dry-runs and test suites. No external calls, no cost, fully reproducible. |
+| `claude` | `claude -p {prompt} --output-format json` | Native Claude Code CLI bridge. Sarathi unwraps the JSON envelope automatically and captures token usage. |
+| `codex` | `codex exec --skip-git-repo-check -o {file} {prompt}` | Native Codex CLI bridge. Writes output to a temp file that Sarathi reads back. |
+| `copilot` | `gh copilot -- -p {prompt}` | Requires `gh auth login` before use. Sarathi calls the `gh` CLI on your PATH. |
+| `opencode` | HTTP bridge via `opencode serve` | Sarathi starts a local OpenCode server, creates a session, and reads the SSE stream for the response. |
+| Custom executable | Reads Sarathi JSON from stdin, returns normalized JSON on stdout | Any binary or script that speaks the Sarathi provider protocol can be used. |
+
+## Per-phase overrides
+
+When different phases benefit from different models — for example, using a high-capability model for Build and a faster model for Review — you can override the default provider per phase:
+
+```yaml
+provider: local
+
+phase_providers:
+  Build: claude
+  Review: codex
+```
+
+Phase names match the canonical lifecycle sequence: `Route`, `Brainstorm`, `PlanningAdvisor`, `Plan`, `Build`, `Verify`, `Review`, `TaskTracking`, `RiskCheck`, `Elegance`, `PhaseLog`, `Learn`.
+
+## Wiring a CLI bridge
+
+To route work to a real CLI provider, declare it under a `providers` map using `type: command`. The `command` field is a shell string that Sarathi passes to the provider dispatcher. Use this pattern when you want full control over CLI flags, workspace root, or the path to the provider executable. The example below uses Sarathi's built-in CLI bridge module, available after `pip install sarathi` or `pip install -e .`:
+
+```yaml
+provider: claude
+
+providers:
+  claude:
+    type: command
+    command: "python3 -m src.runtime.providers.cli_bridge --provider claude --path /path/to/claude --workspace-root ."
+    timeout_seconds: 300
+  copilot:
+    type: command
+    command: "python3 -m src.runtime.providers.cli_bridge --provider copilot --path /path/to/gh --workspace-root ."
+    timeout_seconds: 300
+```
+
+Native Claude and Copilot runs execute from the workspace root and persist bridge metadata — CLI family, invocation kind, and workspace root — inside the dispatch evidence artifact for each phase.
+
+## Custom executable providers
+
+Any program that can read a Sarathi JSON payload from stdin and write a normalized JSON result to stdout qualifies as a custom provider. This is useful for wrapping local models, routing to internal APIs, or building test doubles:
+
+```yaml
+provider: tool
+
+providers:
+  tool:
+    type: command
+    command: ["python", "provider.py"]
+```
+
+Sarathi serializes the full dispatch request as JSON, pipes it to the process's stdin, and expects a JSON object back on stdout that matches the Sarathi result envelope.
+
+## Environment variables
+
+| Variable | Purpose | Default |
+|----------|---------|---------|
+| `SARATHI_DISPATCH_TIMEOUT` | Thread-level timeout (seconds) for real provider CLI calls. Set this equal to or higher than `timeout_seconds` in your provider config to prevent the thread from timing out before the subprocess finishes. | 60 |
+| `SARATHI_EXEC_COMMANDS` | Set to `1` to allow Verify to execute `test.command` from `commands.md` and return real test results. Without this flag, Verify always reports `unverified`. | unset |
+| `SARATHI_WORKDIR` | Filesystem path Sarathi treats as the repository root when running commands. | Current working directory |
+| `SARATHI_COMMAND_TIMEOUT` | Per-command timeout (seconds) applied to build and test shell commands. | 600 |
+
+<Warning>
+The Verify phase will not run `test.command` unless `SARATHI_EXEC_COMMANDS=1` is set. This is intentional: Sarathi never fabricates pass/fail signals. If you see `unverified` in your phase log, check that the environment variable is exported in the shell where you are running `sarathi run`.
+</Warning>
+
+## NCP router and cross-phase signaling
+
+<Note>
+When you start Sarathi with `--ncp-router`, it enables whisper-based cross-phase signaling through NCP (Neural Context Protocol). This means FANOUT branch agents receive context whispered from their parent node, SYNTHESIZE nodes can fetch sibling outputs automatically, and CLASSIFY branches carry parent context forward into typed downstream work. Without `--ncp-router`, FANOUT and CLASSIFY branches receive no cross-node context — each branch starts cold. See the [NCP integration section](https://github.com/kulkarni2u/Sarathi#ncp-integration) of the Sarathi README for setup instructions.
+</Note>

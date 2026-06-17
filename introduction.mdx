@@ -1,0 +1,83 @@
+---
+title: "Sarathi: AI-Assisted Delivery with a 12-Phase Lifecycle"
+sidebarTitle: "Introduction"
+description: "Sarathi enforces a policy-backed 12-phase task lifecycle for AI agents, pre-declaring permissions and budgets before every model call is made."
+---
+
+Sarathi brings structure and accountability to AI-assisted software delivery. When you hand a task to an AI agent — whether that's Claude, Codex, GitHub Copilot, or OpenCode — Sarathi wraps the entire execution in a 12-phase lifecycle: it certifies context, pre-declares permissions, measures outcomes, and records artifacts at every step. The result is a consistent, auditable delivery process that your team can inspect, replay, and improve over time.
+
+## What Sarathi does
+
+Most AI coding tools let agents improvise. Sarathi does the opposite: it compiles a `HarnessConfig` at the start of every task — a serializable, diffable artifact that locks in the context scope, permission surface, agent assignment, and quality targets *before* any model call is made. If a task is a config mutation, the harness declares that upfront and requires human approval. If it's a greenfield build, the harness selects the highest-capability agent and sets matching quality signals. Nothing happens outside the declared contract.
+
+This approach gives you three things that ad-hoc agent usage cannot:
+
+- **Auditability** — every phase result, artifact, and token expenditure is persisted to `.sarathi/tasks/`
+- **Consistency** — the same 12-phase chain runs regardless of which agent CLI is on your PATH
+- **Self-improvement** — the LEARN phase compares quality signals against per-task-class baselines and generates policy proposals when something drifts
+
+## Key components
+
+| Component | What it is |
+|-----------|------------|
+| `sarathi` CLI | Local command-line tool to initialize policy packs, validate them, run tasks, and manage task history |
+| Policy packs | A folder of Markdown files that declare complexity triggers, build commands, review criteria, escalation budgets, model routing, and permissions |
+| Harness Engine | The core runtime that compiles harnesses, dispatches phases, enforces policies, and persists artifacts |
+| Terminal UI | A Textual-based chat-first TUI (`sarathi tui`) for running and monitoring tasks interactively |
+| MCP Server | An MCP stdio server (`sarathi-mcp`) that exposes Sarathi tools to any MCP-compatible client |
+
+## The 12-phase lifecycle
+
+Every task — regardless of complexity — walks the same ordered phase chain. The sequence is fixed and policy-auditable; the work performed inside each phase is dynamically composed from typed graph nodes at plan time.
+
+| # | Phase | What happens |
+|---|-------|-------------|
+| 1 | `ROUTE` | Classifies the task into one of 12 task classes and compiles the `HarnessConfig` |
+| 2 | `BRAINSTORM` | Explores solution space; produces evidence and a confidence score |
+| 3 | `PLANNING_ADVISOR` | Deep architectural review (skipped for LOW and MEDIUM complexity) |
+| 4 | `PLAN` | Generates a typed task graph of nodes for BUILD to execute |
+| 5 | `BUILD` | Executes the task graph node-by-node, dispatching to the configured agent |
+| 6 | `VERIFY` | Runs the test command from `commands.md` and records pass/fail signals |
+| 7 | `REVIEW` | Evaluates build output against review criteria and acceptance criteria in the policy pack |
+| 8 | `TASK_TRACKING` | Syncs task status and graph progress to the persistence layer |
+| 9 | `RISK_CHECK` | Assesses blast radius, side-effect class, and rollback risk |
+| 10 | `ELEGANCE` | Scores code quality and flags style or structural concerns |
+| 11 | `PHASE_LOG` | Writes the final phase-transition log and usage summary |
+| 12 | `LEARN` | Compares outcome signals against baselines and emits `PolicyProposal` records for drift |
+
+<Note>
+  `PLANNING_ADVISOR` is automatically skipped for tasks classified as LOW or MEDIUM complexity. For HIGH complexity tasks — architecture changes, security work, multi-service changes — it runs in full.
+</Note>
+
+## Agent support
+
+Sarathi ships a portable skill pack (`skill/SKILL.md`) that you can attach to any supported agent host. The skill teaches the agent how to follow the 12-phase lifecycle and interact with the policy pack.
+
+| Agent | Notes |
+|-------|-------|
+| Claude Code | Full support; `--resume` enables true session continuity in the TUI |
+| Codex CLI | Native `codex exec` bridge |
+| GitHub Copilot | `gh copilot` bridge; requires `gh auth login` |
+| OpenCode | HTTP bridge via `opencode serve` |
+
+## When to use Sarathi
+
+Sarathi is the right tool when you need more than a one-shot prompt:
+
+- **Complex multi-phase tasks** — features, refactors, or migrations that span planning, building, and verification
+- **Multi-agent orchestration** — FANOUT, CLASSIFY, and LOOP patterns that spin up parallel or sequential agents
+- **Auditable AI delivery** — regulated or high-stakes environments where you need a full record of what the agent did and why
+- **Policy-driven teams** — teams that want to encode their own review criteria, complexity thresholds, and permission budgets rather than relying on agent defaults
+
+<Tip>
+  For simple one-off queries or single-file edits, a direct agent prompt is faster. Sarathi's value compounds on tasks with multiple phases, retry loops, or policy requirements.
+</Tip>
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="bolt" href="/quickstart">
+    Install Sarathi and run your first task in under 5 minutes.
+  </Card>
+  <Card title="Lifecycle" icon="arrow-progress" href="/concepts/lifecycle">
+    Deep-dive into how the 12-phase chain and the inner task graph work together.
+  </Card>
+</CardGroup>

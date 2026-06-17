@@ -1,0 +1,154 @@
+---
+title: "Run AI-Assisted Tasks with Sarathi's Policy Engine"
+sidebarTitle: "Running Tasks"
+description: "Learn how to run tasks with sarathi run, override complexity, preview execution with dry-run mode, and enable live test execution during Verify."
+---
+
+Once your policy pack is in place, you run tasks through Sarathi with a single `sarathi run` command. Sarathi classifies your task, pre-declares context scope, permissions, and quality targets, and then walks the task through a fixed 12-phase lifecycle — collecting auditable evidence at every step.
+
+## Basic Task Run
+
+```bash
+sarathi run "Fix null pointer in user service" --policy-pack ./policy-pack
+```
+
+You can override the auto-detected complexity level and preview execution without making any changes:
+
+```bash
+# Override complexity
+sarathi run "Refactor database layer" --complexity high --policy-pack ./policy-pack
+
+# Dry run — see phases without executing
+sarathi run "Add OAuth2" --policy-pack ./policy-pack --dry-run
+```
+
+## Common Scenarios
+
+<Tabs>
+  <Tab title="Bug Fix">
+    For a targeted bug fix, declare `--complexity low`. Sarathi skips the PlanningAdvisor and RiskCheck phases and runs a streamlined set of phases suited to single-file or clearly scoped changes.
+
+    ```bash
+    sarathi run "Fix null pointer in user service" \
+      --policy-pack ./policy-pack \
+      --complexity low
+    ```
+
+    After the run completes, review the outcome:
+
+    ```bash
+    sarathi log <task-id>
+    ```
+  </Tab>
+  <Tab title="New Feature">
+    For a new feature, declare `--complexity high`. This engages the full 12-phase lifecycle including the PlanningAdvisor, which produces an advisory plan before the main PLAN phase begins.
+
+    ```bash
+    sarathi run "Add OAuth2 authentication" \
+      --policy-pack ./policy-pack \
+      --complexity high
+    ```
+
+    Monitor progress while it runs:
+
+    ```bash
+    sarathi status <task-id>
+    ```
+
+    If the task pauses for human approval, resume it after you have reviewed the pending gate:
+
+    ```bash
+    sarathi resume <task-id>
+    ```
+  </Tab>
+  <Tab title="Architecture Refactor">
+    For large-scope changes, run at `--complexity high` and plan to review policy proposals after the task completes. The LEARN phase compares quality signals against baselines and generates proposals when signals deviate by more than 10%.
+
+    ```bash
+    sarathi run "Refactor to microservices" \
+      --policy-pack ./policy-pack \
+      --complexity high
+    ```
+
+    After the run, check for proposals:
+
+    ```bash
+    sarathi proposals
+    ```
+
+    Review graph progress at any point:
+
+    ```bash
+    sarathi status <task-id>
+    ```
+  </Tab>
+</Tabs>
+
+## Dry-Run Mode
+
+Add `--dry-run` to any `sarathi run` command to preview the phases that would execute — and which ones would be skipped for your complexity level — without actually dispatching work to an AI provider:
+
+```bash
+sarathi run "Add authentication" --policy-pack ./policy-pack --dry-run
+```
+
+Dry-run mode is also useful for verifying that NCP is detected correctly. Look for `[ncp] NCP detected` or `[ncp] NCP not available, using native adapters` in the output.
+
+## Complexity and Phase Skipping
+
+Sarathi auto-detects complexity from your task description and your `complexity.md` policy. You can always override it with `--complexity`:
+
+| Complexity | Typical indicators | PlanningAdvisor | RiskCheck | Total active phases |
+|------------|--------------------|:---------------:|:---------:|:------------------:|
+| `low` | Single file, bug fix with clear root cause | Skipped | Skipped | Streamlined |
+| `medium` | Multi-file (2–10 files), new feature with clear scope | Skipped | Included | Standard |
+| `high` | Cross-cutting concern, architectural change, multi-service | **Included** | Included | Full 12 phases |
+
+## Live Test Execution
+
+By default, the Verify phase does **not** execute shell commands. It reports the phase as `unverified` rather than fabricating pass/fail signals. To enable real, measured test results, set `SARATHI_EXEC_COMMANDS=1`:
+
+```bash
+export SARATHI_EXEC_COMMANDS=1
+export SARATHI_WORKDIR=/path/to/repo   # optional; defaults to cwd
+export SARATHI_COMMAND_TIMEOUT=600     # optional; seconds
+
+sarathi run "Fix null pointer in user service" --policy-pack ./policy-pack
+```
+
+Sarathi will execute the `test.command` declared in your `commands.md` and record the actual pass/fail result as the `test_pass_rate` quality signal.
+
+## NCP Flags
+
+Sarathi auto-detects NCP by looking for `.ncp/run.py` in your project root. If found, NCP adapters are used automatically — no flag is needed. You can override this behavior:
+
+```bash
+# Force NCP on (fails if NCP is not installed or .ncp/run.py is missing)
+sarathi run --ncp "Add authentication" --policy-pack ./policy-pack
+
+# Force native adapters (ignores any detected .ncp/run.py)
+sarathi run --no-ncp "Add authentication" --policy-pack ./policy-pack
+```
+
+## Example `sarathi run` Output
+
+When you run a task, Sarathi reports phase-by-phase progress. After completion, `sarathi log` shows the full trace:
+
+```
+Task: task-20260424-001
+Phase Results:
+------------------------------------------------------------
+Phase              Agent       Outcome  Iterations Evidence
+Route              Marga       pass     0          complexity=medium
+Brainstorm         Vichara     pass     0          evidence=0.95
+Plan               Disha       pass     0          checkpoints=5
+Build              Pravaha     pass     1
+Verify             Nirnaya     pass     0
+Review             Nirnaya     pass     0
+```
+
+Each agent name reflects Sarathi's Sanskrit-inspired role registry: Marga (Router), Vichara (Researcher), Disha (Planner), Pravaha (Executor), and Nirnaya (Reviewer).
+
+<Note>
+  The token budget is declared in your `escalation.md` under `budget.max_total_tokens`. The EXAMPLE policy pack sets this to `200000` tokens, with a warning at 80% (`warn_ratio: 0.8`) and a pause-on-exhaustion policy (`on_exhausted: pause`). When a task is paused for budget reasons, it remains resumable via `sarathi resume <task-id>`.
+</Note>

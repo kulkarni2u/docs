@@ -1,0 +1,184 @@
+---
+title: "Sarathi Python API: Embed the Engine in Agents and Scripts"
+sidebarTitle: "Python API"
+description: "Use Sarathi's Python API to run tasks, inspect phase results, manage task graphs, and integrate the engine directly into agents and automation scripts."
+---
+
+After installing Sarathi with `pip install -e .`, you can drive the entire engine programmatically from Python. The package uses a `src.*` layout as declared in `pyproject.toml`, so all imports start with `src`. This makes Sarathi straightforward to embed in agents, CI scripts, or any automation that needs a policy-backed, auditable lifecycle for AI-assisted work.
+
+## Importing the Engine
+
+```python
+from src.engine import Engine, TaskContext, Complexity, Phase
+```
+
+## Running a Task
+
+Create an `Engine` instance pointing at your policy pack, then call `run_task`. The `enforce_preflight` flag ensures the preflight checks declared in your policy pack run before any model call is made.
+
+```python
+from src.engine import Engine, Complexity
+
+engine = Engine(policy_pack_path="./policy-pack", enforce_preflight=True)
+
+result = engine.run_task(
+    description="Add user authentication",
+    complexity=Complexity.MEDIUM
+)
+
+print(f"Task {result.task_id} completed at phase: {result.current_phase}")
+```
+
+### Inspecting Phase Results
+
+Iterate over `phase_results` to see what happened at each step of the 12-phase lifecycle:
+
+```python
+for phase_result in result.phase_results:
+    print(f"{phase_result.phase.value}: {phase_result.outcome}")
+    print(f"  Artifacts: {list(phase_result.artifacts.keys())}")
+```
+
+## HarnessConfig API
+
+At ROUTE time the engine compiles a `HarnessConfig` — a serializable, diffable artifact that pre-declares context scope, permission surface, agent assignment, and quality targets before any model call is made. You can build and inspect one directly:
+
+```python
+from src.harness import HarnessConfig
+from src.task_class import TaskClass
+
+hc = HarnessConfig.from_task_class(TaskClass.CODEGEN_PATCH, task_id="task-001")
+print(hc.context_scope)           # "targeted"
+print(hc.permission_scope)        # "repo_write_scoped"
+print(hc.primary_agent.agent_id)  # "local"
+print(hc.quality_signals)         # [QualitySignalDef("test_pass_rate"), ...]
+print(hc.assembly_mode)           # "STANDARD"
+
+# Serialise, restore, and diff
+json_str = hc.to_json()
+restored = HarnessConfig.from_json(json_str)
+delta = hc.diff(restored)
+```
+
+`HarnessConfig` objects are versionable: `to_json` and `from_json` give you a portable snapshot, and `diff` shows exactly what changed between two compiled configs — useful for auditing policy changes over time.
+
+## Agent Binding
+
+`resolve_agent_binding` translates a capability preference string into a concrete `AgentBinding` that identifies which provider will be used. This is the same resolution the engine performs at ROUTE time when assembling the harness:
+
+```python
+from src.harness import resolve_agent_binding
+
+binding = resolve_agent_binding("highest_capability")
+# → AgentBinding(agent_id="claude")
+
+binding = resolve_agent_binding("balanced")
+# → AgentBinding(agent_id="local")
+```
+
+The four recognized preferences are `fastest`, `balanced`, `highest_capability`, and `sarathi_native`. `balanced` and `fastest` resolve to `local`, meaning no strong preference — provider-config routing decides. `highest_capability` resolves to `claude`. `sarathi_native` resolves to `local` and is used for orchestration task classes.
+
+## TaskClass Classification
+
+Every task is classified into one of 12 `TaskClass` values at ROUTE time, which drives all harness assembly defaults. You can call the classifier directly:
+
+```python
+from src.task_class import TaskClass, classify_task_class
+
+tc = classify_task_class("deploy infra with terraform")
+# → TaskClass.MUTATION_INFRA
+```
+
+The full taxonomy:
+
+| Family | TaskClass values |
+|---|---|
+| Read-only | `query`, `analysis` |
+| Code changes | `codegen/greenfield`, `codegen/refactor`, `codegen/patch` |
+| Mutations | `mutation/config`, `mutation/infra`, `mutation/data` |
+| Orchestration | `orchestration/pipeline`, `orchestration/delegation` |
+| Self-improvement | `evolution/harness`, `evolution/context` |
+
+## Permission Scope
+
+Every `TaskClass` carries a pre-declared permission surface. Use `build_permission_scope` to inspect what a given class requires before you run it:
+
+```python
+from src.permissions import build_permission_scope
+from src.task_class import TaskClass
+
+scope = build_permission_scope(TaskClass.MUTATION_INFRA)
+print(scope.requires_human_approval)  # True
+print(scope.side_effect_class)        # "IRREVERSIBLE"
+```
+
+<Warning>
+All `mutation/*` and `evolution/*` TaskClasses always require human approval and are always assembled in `DEEP` mode — the harness is fully rebuilt for every run rather than reused from cache, because irreversible side-effects demand a fresh context assessment each time.
+</Warning>
+
+## Agent Role Registry
+
+Sarathi assigns each lifecycle phase to a named agent role drawn from Sanskrit vocabulary. You can query the role registry from your own code:
+
+```python
+from src.runtime import list_agent_roles, get_agent_role
+
+planner = get_agent_role("planner")  # Returns Disha
+roles = list_agent_roles()
+```
+
+The full role-to-name mapping:
+
+| Role | Name | Phase |
+|---|---|---|
+| Orchestrator | Sarathi | Main controller |
+| Router | Marga | ROUTE |
+| Researcher | Vichara | BRAINSTORM |
+| Planner | Disha | PLAN |
+| Executor | Pravaha | BUILD |
+| Reviewer | Nirnaya | VERIFY / REVIEW |
+
+## Loading and Resuming Tasks
+
+Use `PersistenceManager` to load a previously persisted task from `.sarathi/tasks` and pass it back to the engine for resumption:
+
+```python
+from src.engine import PersistenceManager
+
+persistence = PersistenceManager()
+task = persistence.load_task("task-id-123")
+result = engine.resume_task(task)
+```
+
+Tasks paused at a phase boundary — either by a `/cancel` from the TUI, a wall-clock timeout, or a human-approval gate — are always safe to resume. The engine picks up from the last completed phase.
+
+## Measuring Outcomes
+
+After a task completes, `measure_outcome` extracts real quality signals from phase artifacts. It never fabricates values — signals are absent if the underlying phase did not produce the evidence to support them:
+
+```python
+from src.harness import measure_outcome
+
+outcome = measure_outcome(task, harness_config)
+print(outcome.quality_signals)    # {"test_pass_rate": 0.95, "blast_radius": 0.05, ...}
+print(outcome.token_cost_actual)  # 1840
+print(outcome.latency_ms)         # 3200
+print(outcome.agent_used)         # "claude"
+```
+
+Signal sources at a glance:
+
+| Signal | Extracted from |
+|---|---|
+| `test_pass_rate` | VERIFY `command_succeeded`; falls back to `coverage / 100` |
+| `blast_radius` | `1.0 − review_score` from REVIEW `review_verdict` |
+| `accuracy` / `relevance` | REVIEW `review_verdict.score` |
+| `token_cost` | Sum of `dispatch_usage.total_tokens` across all phases |
+| `latency` | `assembled_at → now` in milliseconds |
+| `rollback_triggered` | Any phase with `recovery_actions` or `rollback_triggered` artifact |
+
+The LEARN phase feeds each `HarnessOutcome` into the Evolver, which compares signals against per-TaskClass baselines and generates `PolicyProposal` records when a signal deviates by more than 10%. You can review and accept those proposals via `sarathi proposals` or the TUI's `p` shortcut.
+
+<Note>
+All imports use the `src.*` package layout. This matches the `[tool.setuptools.packages.find]` configuration in `pyproject.toml`, which sets `where = ["."]` and `include = ["src*"]`. Make sure you run your scripts from the Sarathi repository root, or that the root is on your `PYTHONPATH`.
+</Note>

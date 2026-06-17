@@ -1,0 +1,90 @@
+---
+title: "Sarathi — Policy-Backed Harness Engine for AI Delivery"
+sidebarTitle: "Home"
+description: "Sarathi is a policy-backed harness engine that gives AI agents a structured, auditable 12-phase lifecycle for software delivery tasks."
+---
+
+Sarathi is a **Harness Engine** for AI-assisted software delivery. Instead of letting AI agents improvise their way through a task, Sarathi gives them a consistent, policy-backed 12-phase lifecycle — from routing and brainstorming through to building, verifying, reviewing, and learning. Every step is pre-declared, auditable, and measurable, so your team always knows what the agent did, why, and at what cost.
+
+<CardGroup cols={2}>
+  <Card title="Introduction" icon="book-open" href="/introduction">
+    Learn what Sarathi is, how its 12-phase lifecycle works, and when to use it.
+  </Card>
+  <Card title="Quickstart" icon="bolt" href="/quickstart">
+    Install Sarathi and run your first AI-assisted task in under 5 minutes.
+  </Card>
+  <Card title="Lifecycle" icon="arrow-progress" href="/concepts/lifecycle">
+    Explore the full ROUTE → LEARN phase chain and how the engine executes it.
+  </Card>
+  <Card title="MCP Server" icon="server" href="/interfaces/mcp-server">
+    Expose Sarathi as an MCP stdio server so Claude Code, Codex, and others can run tasks natively.
+  </Card>
+</CardGroup>
+
+## Get up and running
+
+<Steps>
+  <Step title="Install Sarathi">
+    Clone the repo, create a virtual environment, and install the package with pip.
+
+    ```bash
+    git clone https://github.com/kulkarni2u/Sarathi.git
+    cd Sarathi
+    python3 -m venv .venv
+    source .venv/bin/activate
+    python3 -m pip install -e .
+    ```
+  </Step>
+  <Step title="Initialize your project">
+    Run `sarathi init` in your project directory. Sarathi generates a complete `policy-pack/` folder — nine pre-populated Markdown files — that describes how tasks should be routed, built, verified, and reviewed.
+
+    ```bash
+    sarathi init .
+    ```
+  </Step>
+  <Step title="Validate the policy pack">
+    Check that every required policy file is present and well-formed before running any real tasks.
+
+    ```bash
+    sarathi validate ./policy-pack
+    ```
+
+    You should see output like:
+
+    ```
+    Validating policy pack: ./policy-pack
+    Summary: 9 PASS, 0 DRIFT, 2 TODO
+    ```
+  </Step>
+  <Step title="Run your first task">
+    Pass a plain-English task description to `sarathi run`. Sarathi classifies the task, compiles a harness, and walks it through all 12 phases.
+
+    ```bash
+    sarathi run "Fix null pointer in user service" --policy-pack ./policy-pack --dry-run
+    ```
+  </Step>
+</Steps>
+
+## Key capabilities
+
+<CardGroup cols={3}>
+  <Card title="Policy Packs" icon="shield-check">
+    Declare permissions, budgets, complexity triggers, and review criteria in versioned Markdown files. Sarathi enforces them before every model call — nothing runs outside the declared surface.
+  </Card>
+  <Card title="Terminal UI" icon="terminal">
+    A Textual-based, chat-first TUI for talking to an agent, watching runs live, browsing task history, and reviewing policy proposals — all without leaving your terminal.
+
+    ```bash
+    pip install -e ".[tui]"
+    sarathi tui
+    ```
+  </Card>
+  <Card title="MCP Server" icon="plug">
+    Expose Sarathi as an MCP stdio server so MCP clients can run tasks, check status, resume runs, and manage policy proposals natively.
+
+    ```bash
+    pip install -e ".[mcp]"
+    sarathi-mcp
+    ```
+  </Card>
+</CardGroup>

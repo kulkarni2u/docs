@@ -1,0 +1,306 @@
+---
+title: "Sarathi Policy Pack Files: Complete Field Reference"
+sidebarTitle: "Policy Pack Reference"
+description: "Reference for every file in a Sarathi policy pack — purpose, required YAML keys, accepted values, and annotated examples you can copy directly."
+---
+
+A **policy pack** is a directory of Markdown files, where each file governs exactly one concern of Sarathi's execution lifecycle. Together they form the complete behavioral contract for a project — covering everything from how tasks are classified and which commands are run, to which AI provider handles each phase and how much token budget an agent is allowed to spend. Sarathi reads the policy pack at startup, validates it before any run, and evolves its contents automatically as it learns from measured outcomes.
+
+<AccordionGroup>
+
+<Accordion title="complexity.md — Task complexity classification">
+
+`complexity.md` tells the Route phase how to classify an incoming task as `low`, `medium`, or `high` complexity. That classification controls which phases run (simpler tasks skip heavyweight phases like PlanningAdvisor and RiskCheck), how the task graph is structured, and which workflow patterns are eligible.
+
+**Key sections:**
+
+- `complexity_triggers` — plain-language descriptions of what belongs in each tier
+- `classification_thresholds` — numeric limits (max files changed) and keyword signals that promote a task to a higher tier
+- `skip_rules` — which phases are omitted at each complexity level
+
+```yaml
+complexity_triggers:
+  low:
+    - single file change
+    - documentation update
+    - configuration tweak
+  medium:
+    - multi-file change
+    - new feature slice
+    - bug fix with tests
+  high:
+    - cross-cutting refactor
+    - schema or API migration
+    - security-sensitive change
+
+classification_thresholds:
+  low_max_files: 1
+  medium_max_files: 5
+  keywords_high:
+    - migration
+    - refactor
+    - security
+    - infra
+
+skip_rules:
+  low:
+    - PlanningAdvisor
+    - RiskCheck
+  medium:
+    - PlanningAdvisor
+```
+
+</Accordion>
+
+<Accordion title="commands.md — Build and test shell commands">
+
+`commands.md` declares the shell commands Sarathi is allowed to run against the repository. The Build phase uses `build.command` to install dependencies or compile the project. The Verify phase uses `test.command` to measure whether the work actually passes — but only when the `SARATHI_EXEC_COMMANDS=1` environment variable is set. Without that flag, Verify reports the phase as `unverified` rather than fabricating a pass/fail signal.
+
+**Key sections:**
+
+- `build.command` — the shell command to build or install the project
+- `build.timeout_seconds` — maximum time to allow for the build step
+- `test.command` — the shell command to run the test suite
+- `test.timeout_seconds` — maximum time to allow for the test step
+
+```yaml
+build:
+  command: "python3 -m pip install -e ."
+  timeout_seconds: 600
+
+test:
+  command: "python3 -m pytest -q"
+  timeout_seconds: 600
+```
+
+<Warning>
+The Verify phase will not execute `test.command` unless `SARATHI_EXEC_COMMANDS=1` is set in your shell environment. Without this flag, Sarathi marks the phase `unverified` and does not report a test result. See [Model Routing](/configuration/model-routing) for the full environment variable reference.
+</Warning>
+
+</Accordion>
+
+<Accordion title="conventions.md — Coding standards and style guides">
+
+`conventions.md` captures the team-level coding standards and style rules that Sarathi's Build and Review phases enforce. It is generated during `sarathi init` based on the detected language and framework, then refined with interview answers about team-specific overrides.
+
+Typical entries include:
+
+- **Language and formatter settings** — for example, Black line length for Python projects or Prettier config for TypeScript
+- **Naming conventions** — variable casing, file naming patterns, module organization rules
+- **Documentation standards** — whether docstrings are required, what JSDoc fields are mandatory
+- **Import ordering rules** — whether isort or eslint-plugin-import is enforced
+- **Test file placement** — co-located vs. separate `tests/` directory
+
+The Review phase reads `conventions.md` when it evaluates whether submitted code is consistent with the project's existing style, and the Elegance phase references it when scoring structural quality.
+
+<Tip>
+You can be as detailed or as high-level as your team needs. Sarathi passes the full file as context to the reviewing agent, so precise rules produce more actionable feedback than vague guidelines.
+</Tip>
+
+</Accordion>
+
+<Accordion title="review.md — Review criteria and evidence requirements">
+
+`review.md` defines the quality bar that the Review phase applies to completed work before a task is allowed to proceed to TaskTracking and RiskCheck. It specifies both what the reviewer looks for and what evidence must be present in the phase artifacts to satisfy each criterion.
+
+Typical entries include:
+
+- **Review criteria** — correctness against the stated task description, absence of regressions, adherence to conventions, security surface changes, test coverage
+- **Evidence requirements** — which artifacts the Review phase must find before it can emit a passing verdict (for example, a `verify` phase result with `command_succeeded: true`, or a diff within a declared blast-radius limit)
+- **Acceptance-criterion mapping** — links between task acceptance criteria and the code regions that satisfy them, used for structured `spec_trace` coverage
+
+When a structured `spec_trace` from a provider is partial or explicitly failing, Sarathi treats this as review-blocking spec drift: the review is rejected and the task unit is requeued rather than auto-approved.
+
+</Accordion>
+
+<Accordion title="escalation.md — Retry budgets, auto-fix, and token budget">
+
+`escalation.md` controls how aggressively Sarathi retries failing phases, which classes of problem it can fix automatically, and when it pauses a task for human review because it has spent too many tokens.
+
+**Key sections:**
+
+- `retry_budgets` — how many times Verify and Review may retry before escalating
+- `severity_thresholds` — at what finding severity level Sarathi blocks vs. warns
+- `auto_fix` — how many automatic fix attempts are allowed and in which phases
+- `auto_fix_policies` — per-category rules (lint/formatting can auto-fix; logic changes require human review)
+- `budget` — `max_total_tokens` ceiling, `warn_ratio` (fraction at which a warning is emitted), and `on_exhausted` action (`pause` keeps the task resumable)
+
+```yaml
+retry_budgets:
+  verify: 2
+  review: 1
+
+severity_thresholds:
+  block_on: high
+  warn_on: medium
+
+auto_fix:
+  attempts: 1
+  allowed_phases:
+    - Verify
+    - Elegance
+
+auto_fix_attempts: 1
+
+auto_fix_policies:
+  lint: auto
+  formatting: auto
+  logic: human_review
+
+budget:
+  max_total_tokens: 200000
+  warn_ratio: 0.8
+  on_exhausted: pause
+```
+
+<Note>
+When `on_exhausted: pause` is set and a task hits the token ceiling, Sarathi suspends it cleanly at the next phase boundary. You can resume it with `sarathi resume <task_id>` — the partial run is preserved and no work is lost.
+</Note>
+
+</Accordion>
+
+<Accordion title="model-routing.md — Provider and per-phase overrides">
+
+`model-routing.md` declares which AI provider handles dispatched work, with optional overrides per phase. The `local` provider is the deterministic built-in default (used for dry-runs and tests); real CLI providers such as `claude`, `codex`, `copilot`, and `opencode` are activated by switching the top-level `provider` key.
+
+**Key sections:**
+
+- `provider` — the default provider for all phases
+- `phase_providers` — optional per-phase overrides that route specific phases to a different provider
+
+```yaml
+provider: local
+
+# Example per-phase overrides (uncomment and adapt):
+# phase_providers:
+#   Build: claude
+#   Review: codex
+```
+
+For the complete provider reference, CLI bridge wiring, and environment variables, see [Model Routing](/configuration/model-routing).
+
+</Accordion>
+
+<Accordion title="skills.md — Skill registry and routing rules">
+
+`skills.md` declares the agent skill pack that Sarathi loads for the project. Skills are portable instruction sets (defined in `skill/SKILL.md`) that teach an agent how to behave in each lifecycle phase. The registry maps skill names to their source locations, and routing rules specify which skill applies to which phase or task class.
+
+Typical entries include:
+
+- **Skill registry** — a named list of skill packs available to this project, each pointing to a `SKILL.md` file or published skill bundle
+- **Phase routing** — which skill is active during Build vs. Review vs. Learn
+- **Task-class overrides** — a different skill for `codegen/greenfield` tasks than for `mutation/infra` tasks
+
+Skills are read at dispatch time and injected into the agent's system prompt context. When NCP is enabled, the NCP router can also whisper skill context from a parent node to its FANOUT or CLASSIFY child nodes.
+
+</Accordion>
+
+<Accordion title="task-tracking.md — Task tracking configuration">
+
+`task-tracking.md` controls how Sarathi records and surfaces task progress in the TaskTracking phase. This file is generated from your interview answer about preferred task-tracking format and integrations.
+
+Typical entries include:
+
+- **Tracking format** — whether tasks are recorded as Markdown files, JSON, or pushed to an external system (GitHub Issues, Linear, Jira)
+- **Required fields** — which fields must be present in every task record (title, status, acceptance criteria, phase log reference)
+- **Status mapping** — how Sarathi's internal phase outcomes map to your tracking system's status values
+- **Artifact links** — whether phase artifacts (build output, test results, review findings) are attached to the task record
+
+The TaskTracking phase reads this file to decide what to write and where to write it. If you change tracking systems, update `task-tracking.md` and re-run `sarathi validate ./policy-pack` to confirm the new config is consistent.
+
+</Accordion>
+
+<Accordion title="permissions.md — Provider tool allowlists">
+
+`permissions.md` is the single source of truth for what each AI provider is allowed to do. When you run `sarathi init`, Sarathi reads this file and writes provider-native config files automatically — so you never need to edit `.claude/settings.json`, `~/.codex/config.yaml`, or `opencode.json` by hand.
+
+**Key sections:**
+
+- `permissions.<provider>.allowed_tools` — the list of tool names the provider may invoke
+
+```yaml
+permissions:
+  claude:
+    allowed_tools:
+      - Bash
+      - Read
+      - Write
+      - Edit
+      - Glob
+      - Grep
+```
+
+For the full reference including auto-written config file formats and the cascade scheduling option, see [Permissions](/configuration/permissions).
+
+</Accordion>
+
+<Accordion title="workflow-patterns.md — Dynamic pattern toggles and parameters">
+
+`workflow-patterns.md` enables and configures Sarathi's six dynamic workflow patterns. These patterns control how the PLAN phase constructs the task graph and how the BUILD phase executes it — enabling parallel branches, adversarial verification, generative tournaments, and retry loops.
+
+**Key sections:**
+
+- Each pattern has an `enabled` toggle
+- Enabled patterns expose parameters such as `max_branches`, `verifier_count`, `pass_threshold`, `generator_count`, `min_score`, `attempts`, `judge_rounds`, `max_iterations`, and `condition_key`
+
+```yaml
+patterns:
+  classify_and_act:
+    enabled: true
+
+  fanout_and_synthesize:
+    enabled: true
+    max_branches: 3
+
+  adversarial_verification:
+    enabled: true
+    verifier_count: 2
+    pass_threshold: 2
+
+  generate_and_filter:
+    enabled: false
+    generator_count: 4
+    min_score: 0.7
+
+  tournament:
+    enabled: false
+    attempts: 4
+    judge_rounds: 2
+
+  loop_until_done:
+    enabled: true
+    max_iterations: 5
+    condition_key: new_findings
+```
+
+For the full pattern reference, when to enable each one, and NCP requirements, see [Workflow Patterns](/configuration/workflow-patterns).
+
+<Note>
+`workflow-patterns.md` is only generated automatically when you run `sarathi init --ncp`. If you initialized without the `--ncp` flag, add this file manually to your policy pack to unlock dynamic patterns.
+</Note>
+
+</Accordion>
+
+</AccordionGroup>
+
+## Validating your policy pack
+
+Run the following command at any time to check whether your policy pack satisfies Sarathi's engine contracts:
+
+```bash
+sarathi validate ./policy-pack --verbose
+```
+
+The validator reports one of three statuses for each required input:
+
+| Status | Meaning |
+|--------|---------|
+| `PASS` | The policy file exists and satisfies all engine requirements for this input |
+| `DRIFT` | The file exists but a value has drifted from what the engine expects — for example, a phase name that no longer matches the current lifecycle |
+| `TODO` | A required input is missing entirely — the engine cannot run without it |
+
+Fix all `DRIFT` and `TODO` items before running tasks in production. `WARN`-level items will not block execution but will be flagged in the phase log.
+
+<Tip>
+The `policy-pack/EXAMPLE` directory in the Sarathi repository contains a fully-populated, validated policy pack you can copy and adapt for any project. The `policy-pack/TEMPLATE` directory contains the same files with all values replaced by annotated placeholders — useful when you want to write a pack from scratch without running `sarathi init`. Start with EXAMPLE for a working baseline and switch to TEMPLATE only if you need full control over every value from the beginning.
+</Tip>

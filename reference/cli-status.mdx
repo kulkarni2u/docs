@@ -1,0 +1,149 @@
+---
+title: "Task Commands — list, log, status, resume, agents"
+sidebarTitle: "Task Commands"
+description: "Manage Sarathi tasks: list persisted runs, view per-phase logs, check graph progress with status, and resume paused or failed tasks."
+---
+
+Every `sarathi run` persists its full execution record to `.sarathi/tasks/`. The task management commands let you see what has run, drill into per-phase outcomes, check where a task currently sits in the lifecycle graph, and restart any run that was paused, cancelled, or failed — without losing the work completed so far. Two additional commands — `sarathi reuse` and `sarathi agents` — give you quick access to reusable workflow building blocks and the agent role registry.
+
+---
+
+## sarathi list
+
+### Synopsis
+
+```bash
+sarathi list
+```
+
+`sarathi list` prints the IDs of all tasks persisted in `.sarathi/tasks/`. Use it to find a `task_id` before passing it to `sarathi log`, `sarathi status`, or `sarathi resume`.
+
+### Example Output
+
+```
+Available tasks:
+- task-20260424-001
+- task-20260424-002
+```
+
+---
+
+## sarathi log
+
+### Synopsis
+
+```bash
+sarathi log <task_id>
+```
+
+`sarathi log` displays the per-phase results table for a completed or in-progress task. For each phase you can see which agent handled it, whether it passed, how many retry iterations it took, and any evidence values recorded (complexity classification, brainstorm confidence scores, checkpoint counts, and so on).
+
+### Example Output
+
+```
+Task: task-20260424-001
+Phase Results:
+------------------------------------------------------------
+Phase              Agent       Outcome  Iterations Evidence
+Route              Marga       pass     0          complexity=medium
+Brainstorm         Vichara     pass     0          evidence=0.95
+Plan               Disha       pass     0          checkpoints=5
+Build              Pravaha     pass     1
+Verify             Nirnaya     pass     0
+Review             Nirnaya     pass     0
+```
+
+### Agent Names
+
+Each phase is handled by a Sanskrit-named agent role:
+
+| Agent | Role | Phase |
+|-------|------|-------|
+| **Marga** | Router | ROUTE — classifies the task and compiles the HarnessConfig |
+| **Vichara** | Researcher | BRAINSTORM — explores approaches and builds the evidence base |
+| **Disha** | Planner | PLAN — generates the typed task graph |
+| **Pravaha** | Executor | BUILD — executes the task graph nodes |
+| **Nirnaya** | Reviewer | VERIFY and REVIEW — measures outcomes and reviews quality |
+
+---
+
+## sarathi status
+
+### Synopsis
+
+```bash
+sarathi status <task_id>
+```
+
+`sarathi status` gives you a supervision snapshot of a running or completed task: its detected complexity, the phase it is currently in, a graph progress summary (completed / pending / total nodes), the next node scheduled to run, and the last node that completed. This is the same view shown in the detail pane of `sarathi tui`.
+
+### Example Output
+
+```
+Task: task-20260424-001
+Complexity: medium
+Current Phase: Review
+Task Graph: 3 completed, 2 pending, 5 total
+Next Node: verify-config - Verify config files
+Last Completed Node: build-core (attempts: 1)
+```
+
+---
+
+## sarathi resume
+
+### Synopsis
+
+```bash
+sarathi resume <task_id>
+```
+
+`sarathi resume` restarts a task from the phase where it stopped. You can resume a task that was paused for human approval, failed mid-lifecycle, or cancelled by a `/cancel` command or a wall-clock timeout in the TUI.
+
+<Note>
+Partial runs are always preserved. Cancellation in Sarathi is cooperative: a running task checks for a cancel signal between lifecycle phases, so it stops cleanly at the next phase boundary rather than mid-call. When you resume, Sarathi picks up from that boundary — the work already completed (plan artifacts, build outputs, verify results) is not discarded.
+</Note>
+
+---
+
+## sarathi reuse
+
+### Synopsis
+
+```bash
+sarathi reuse
+```
+
+`sarathi reuse` displays the live workflow templates, saved views, and learned playbooks available in your workspace. Templates and playbooks are built up over time from completed runs and accepted policy proposals, giving you a catalogue of reusable starting points for new tasks.
+
+---
+
+## sarathi agents
+
+### Synopsis
+
+```bash
+sarathi agents
+```
+
+`sarathi agents` prints the full agent role registry — the Sanskrit-inspired names Sarathi uses for all internally created workers, along with each role's purpose and phase mapping.
+
+### Agent Role Table
+
+| Role | Sanskrit Name | Phase / Purpose |
+|------|--------------|-----------------|
+| Orchestrator | **Sarathi** | Main lifecycle controller |
+| Router | **Marga** | ROUTE — task classification and HarnessConfig assembly |
+| Researcher | **Vichara** | BRAINSTORM — evidence gathering and approach exploration |
+| Planner | **Disha** | PLAN — task graph generation |
+| Executor | **Pravaha** | BUILD — task graph execution |
+| Reviewer | **Nirnaya** | VERIFY and REVIEW — outcome measurement and quality review |
+
+You can also access the role registry programmatically after installing Sarathi (`pip install -e .`):
+
+```python
+from src.runtime import get_agent_role, list_agent_roles
+
+planner = get_agent_role("planner")  # Returns Disha
+roles   = list_agent_roles()
+```

@@ -1,0 +1,179 @@
+---
+title: "Initialize a Sarathi Policy Pack for Your Codebase"
+sidebarTitle: "Init Project"
+description: "Use sarathi init to auto-generate a policy pack for any codebase through a 5-phase inspect-interview-generate-validate-evolve workflow."
+---
+
+Before Sarathi can run tasks against your codebase, it needs a **policy pack** — a set of Markdown files that declare how your project builds and tests, what quality thresholds to enforce, how to route work to AI providers, and when to escalate for human review. Rather than writing those files by hand, `sarathi init` generates them automatically by inspecting your repo, asking a small number of targeted questions, and then validating the result against the engine's requirements.
+
+## What `sarathi init` Does
+
+`sarathi init` walks through five phases to produce a policy pack that is grounded in your actual codebase — not a generic template:
+
+| Phase | What happens |
+|-------|-------------|
+| **1. Inspect** | Sarathi scans your repo for languages, framework hints, build tools (npm, cargo, poetry, …), test file patterns, linters, and entry points. |
+| **2. Interview** | An agent fills most answers automatically from inspection findings. It asks you only for the high-value items inspection cannot resolve — team conventions, PR requirements, domain constraints, and SLO targets. |
+| **3. Generate** | Sarathi writes the full `policy-pack/` directory from the combined inspection and interview data, then immediately converts `permissions.md` into provider-native config files. |
+| **4. Validate** | The generated pack is checked against the engine's required-input contract. Each required input is reported as `PASS`, `DRIFT`, or `TODO`. Gaps are fixed before hand-off. |
+| **5. Evolve** | After your first real task completes, `learnings.md` is updated with execution patterns and the skill is evolved. Every subsequent `--init` starts from a stronger baseline. |
+
+## Running `sarathi init`
+
+<Steps>
+  <Step title="Run sarathi init in your project root">
+    Navigate to the root of the project you want to onboard and run:
+
+    ```bash
+    sarathi init .
+    ```
+
+    You can also target a specific path:
+
+    ```bash
+    sarathi init /path/to/project
+    ```
+  </Step>
+
+  <Step title="Sarathi inspects your repo">
+    During Phase 1, Sarathi scans for indicators such as:
+
+    - Languages and versions (Python, TypeScript, Rust, …)
+    - Frameworks and build tools (`npm`, `cargo`, `poetry`, `gradle`, …)
+    - Test patterns (`*.test.py`, `*.spec.ts`, …)
+    - Linters (`eslint`, `black`, `mypy`, …)
+    - Package manager and entry points
+
+    Where inspection leaves ambiguity, the agent applies a devil's-advocate heuristic before escalating to a question.
+  </Step>
+
+  <Step title="Answer the interview questions">
+    Phase 2 asks only for information that inspection cannot reliably determine — things like your team's PR convention, preferred task-tracking format, domain constraints, or review evidence requirements. Most fields are filled automatically.
+  </Step>
+
+  <Step title="Review the generated policy pack">
+    Sarathi writes a `policy-pack/` directory into your project and reports a validation summary:
+
+    ```
+    Validating policy pack: ./policy-pack
+    Summary: 8 PASS, 0 DRIFT, 2 TODO
+    ```
+
+    Open the generated files and confirm the detected build commands, complexity thresholds, and escalation budgets match your project's needs. Every file is a plain-text Markdown document that you can edit freely.
+  </Step>
+
+  <Step title="Validate the policy pack">
+    After reviewing (and optionally editing) the generated files, run a full validation:
+
+    ```bash
+    sarathi validate ./policy-pack
+    ```
+
+    Add `--verbose` to see a per-file breakdown:
+
+    ```bash
+    sarathi validate ./policy-pack --verbose
+    ```
+  </Step>
+
+  <Step title="(Optional) Bootstrap NCP">
+    If you want persistent cross-session memory and cross-agent context passing, bootstrap NCP alongside your policy pack:
+
+    ```bash
+    sarathi init --ncp
+    ```
+
+    This creates a `.ncp/` directory with a `run.py` sidecar entry point, and also generates a `workflow-patterns.md` policy file so dynamic patterns (FANOUT, CLASSIFY, LOOP) are available to configure.
+  </Step>
+</Steps>
+
+## Generated Policy Pack Structure
+
+After `sarathi init .` completes, your project contains:
+
+```text
+your-project/
+├── policy-pack/
+│   ├── complexity.md        # Complexity thresholds — auto-derived from file types
+│   ├── conventions.md       # Language defaults + interview overrides
+│   ├── commands.md          # Detected build and test commands
+│   ├── review.md            # Review criteria — standard + custom
+│   ├── escalation.md        # Retry budgets + token limits
+│   ├── model-routing.md     # Provider routing defaults
+│   ├── skills.md            # Agent skill set for your stack
+│   ├── task-tracking.md     # Task-tracking format preference
+│   ├── permissions.md       # Provider tool allowlists
+│   └── workflow-patterns.md # (present when --ncp is passed)
+├── .claude/
+│   └── settings.json        # Claude Code permissions (auto-written)
+├── opencode.json            # OpenCode autoapprove config (auto-written)
+└── core-policy-interface-mapping.md  # Validation artifact
+```
+
+`~/.codex/config.yaml` (user-level) is also written for Codex, since Codex does not support a per-project config file.
+
+## Provider-Native Config Files
+
+When Sarathi generates `permissions.md`, it immediately converts the declared tool allowlists into native config files for each supported provider — no runtime permission-bypass flags are needed:
+
+| Config file | Provider | What it does |
+|-------------|----------|-------------|
+| `.claude/settings.json` | Claude Code | Populates the `permissions.allow` tool list |
+| `~/.codex/config.yaml` | Codex | Sets `full-auto: true` for auto-approval without sandbox bypass |
+| `opencode.json` | OpenCode | Sets `autoapprove: true` for tool call auto-approval |
+
+These files are committed alongside your policy pack so every contributor and CI environment picks up the same permission surface automatically.
+
+## Example Policy Pack Files
+
+The files below are representative of what `sarathi init` generates for a Python project. Your own pack will reflect the tools and structure it detects in your repo.
+
+**`commands.md`** — build and test commands the Verify phase can execute:
+
+```yaml
+build:
+  command: "python3 -m pip install -e ."
+  timeout_seconds: 600
+
+test:
+  command: "python3 -m pytest -q"
+  timeout_seconds: 600
+```
+
+**`escalation.md`** — retry budgets, auto-fix limits, and token budget:
+
+```yaml
+retry_budgets:
+  verify: 2
+  review: 1
+
+severity_thresholds:
+  block_on: high
+  warn_on: medium
+
+auto_fix:
+  attempts: 1
+  allowed_phases:
+    - Verify
+    - Elegance
+
+auto_fix_attempts: 1
+
+auto_fix_policies:
+  lint: auto
+  formatting: auto
+  logic: human_review
+
+budget:
+  max_total_tokens: 200000
+  warn_ratio: 0.8
+  on_exhausted: pause
+```
+
+<Tip>
+  Run `sarathi validate ./policy-pack --verbose` after any manual edits to your policy files. The verbose flag prints a per-file, per-required-input breakdown so you can see exactly which fields are `PASS`, `DRIFT`, or `TODO` before you run a real task.
+</Tip>
+
+<Note>
+  The `--ncp` flag requires the `neural-context-protocol` package to be installed before you run `sarathi init --ncp`. Install it with `pip install neural-context-protocol` or `pip install sarathi[ncp]`, then verify it is on your PATH with `ncp --version`.
+</Note>

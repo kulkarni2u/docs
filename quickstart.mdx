@@ -1,0 +1,204 @@
+---
+title: "Quickstart: Run Your First Sarathi Task in 5 Minutes"
+sidebarTitle: "Quickstart"
+description: "Install Sarathi, scaffold a policy pack for your project, and run your first AI-assisted task with full phase logging in under 5 minutes."
+---
+
+This guide walks you through installing Sarathi, generating a policy pack for your project, and running your first AI-assisted task. By the end you will have a working Sarathi installation, a validated policy pack, and a completed (or dry-run) task with a full phase log to inspect.
+
+<Steps>
+  <Step title="Install Sarathi">
+    Clone the repository, create a virtual environment, and install the package. PyYAML and httpx install automatically as declared dependencies.
+
+    ```bash
+    git clone https://github.com/kulkarni2u/Sarathi.git
+    cd Sarathi
+
+    python3 -m venv .venv
+    source .venv/bin/activate
+
+    python3 -m pip install -e .
+    ```
+
+    Confirm that the `sarathi` command is available:
+
+    ```bash
+    sarathi --help
+    ```
+
+    Expected output:
+
+    ```
+    usage: sarathi [-h] {init,validate,tui,run,list,log,status,resume,proposals,reuse,agents,...} ...
+
+    Sarathi - Workflow orchestration framework
+    ```
+
+    <Note>
+      Windows users should activate the virtual environment with `.venv\Scripts\activate` instead of `source .venv/bin/activate`.
+    </Note>
+  </Step>
+
+  <Step title="Initialize your project">
+    Navigate to the project you want Sarathi to manage — this can be any existing repository or a new directory — and run `sarathi init`:
+
+    ```bash
+    cd my-project
+    sarathi init .
+    ```
+
+    Sarathi creates a `policy-pack/` folder containing nine pre-populated Markdown files:
+
+    ```
+    my-project/
+    └── policy-pack/
+        ├── commands.md
+        ├── complexity.md
+        ├── conventions.md
+        ├── escalation.md
+        ├── model-routing.md
+        ├── permissions.md
+        ├── review.md
+        ├── skills.md
+        └── task-tracking.md
+    ```
+
+    Each file controls a specific aspect of how Sarathi runs tasks for your project. You can edit them at any time — Sarathi validates them before every run.
+
+    <Tip>
+      If you want to enable persistent cross-session memory via the optional NCP integration, run `sarathi init --ncp` instead. Sarathi works fully without NCP; this is an opt-in enhancement.
+    </Tip>
+  </Step>
+
+  <Step title="Validate the generated policy pack">
+    Before running any task, check that every required policy file is present and well-formed:
+
+    ```bash
+    sarathi validate ./policy-pack
+    ```
+
+    Expected output:
+
+    ```
+    Validating policy pack: ./policy-pack
+    Summary: 9 PASS, 0 DRIFT, 2 TODO
+    ```
+
+    For a more detailed report that shows what each file contains and which sections still need filling in, add `--verbose`:
+
+    ```bash
+    sarathi validate ./policy-pack --verbose
+    ```
+
+    <Note>
+      `TODO` items in the summary are sections you have not customized yet. Sarathi can still run tasks with `TODO` entries — they become important when you want to enforce project-specific conventions, commands, or review criteria.
+    </Note>
+  </Step>
+
+  <Step title="Run your first task">
+    Pass a plain-English task description to `sarathi run`. For your first run, use the `--dry-run` flag so Sarathi walks all 12 phases without dispatching to a real agent:
+
+    ```bash
+    sarathi run "Fix null pointer in user service" \
+      --policy-pack ./policy-pack \
+      --dry-run
+    ```
+
+    When you are ready to run a real task against an actual agent (for example Claude Code), drop the `--dry-run` flag:
+
+    ```bash
+    sarathi run "Add OAuth2 authentication" \
+      --policy-pack ./policy-pack \
+      --complexity high
+    ```
+
+    You can also override the detected complexity level:
+
+    ```bash
+    sarathi run "Refactor database layer" \
+      --policy-pack ./policy-pack \
+      --complexity high
+    ```
+
+    <Note>
+      `--dry-run` is strongly recommended the first time you run a task. It lets you verify that Sarathi can read your policy pack and classify the task correctly before any model calls are made or any code is written.
+    </Note>
+  </Step>
+
+  <Step title="View the results">
+    After a task completes, use `sarathi list` to see all persisted tasks, then inspect the phase log:
+
+    ```bash
+    sarathi list
+    ```
+
+    Output:
+
+    ```
+    Available tasks:
+    - task-20260424-001
+    - task-20260424-002
+    ```
+
+    View the full phase-by-phase log for a task:
+
+    ```bash
+    sarathi log <task-id>
+    ```
+
+    Output:
+
+    ```
+    Task: task-20260424-001
+    Phase Results:
+    ------------------------------------------------------------
+    Phase              Agent       Outcome  Iterations Evidence
+    Route              Marga       pass     0          complexity=medium
+    Brainstorm         Vichara     pass     0          evidence=0.95
+    Plan               Disha       pass     0          checkpoints=5
+    Build              Pravaha     pass     1
+    Verify             Nirnaya     pass     0
+    Review             Nirnaya     pass     0
+    ```
+
+    Check the live status of a running or paused task:
+
+    ```bash
+    sarathi status <task-id>
+    ```
+
+    Output:
+
+    ```
+    Task: task-20260424-001
+    Complexity: medium
+    Current Phase: Review
+    Task Graph: 3 completed, 2 pending, 5 total
+    Next Node: verify-config - Verify config files
+    Last Completed Node: build-core (attempts: 1)
+    ```
+
+    If a task pauses for human input or fails mid-run, resume it with:
+
+    ```bash
+    sarathi resume <task-id>
+    ```
+  </Step>
+</Steps>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installation options" icon="wrench" href="/installation">
+    Install optional extras for the Terminal UI, MCP server, or NCP integration.
+  </Card>
+  <Card title="Lifecycle deep-dive" icon="arrow-progress" href="/concepts/lifecycle">
+    Understand the full 12-phase chain, task classes, and the inner task graph.
+  </Card>
+  <Card title="Policy packs" icon="shield-check" href="/concepts/policy-packs">
+    Learn how to customize complexity thresholds, review criteria, and permissions for your project.
+  </Card>
+  <Card title="Terminal UI" icon="terminal" href="/interfaces/terminal-ui">
+    Use the chat-first TUI to run and monitor tasks interactively.
+  </Card>
+</CardGroup>

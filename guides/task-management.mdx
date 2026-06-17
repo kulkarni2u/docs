@@ -1,0 +1,116 @@
+---
+title: "Manage, Monitor, and Resume Tasks with Sarathi CLI"
+sidebarTitle: "Task Management"
+description: "List all persisted tasks, inspect phase-by-phase logs, check live graph progress and token budget, and resume paused or failed tasks from the CLI."
+---
+
+Every task Sarathi runs is persisted to disk under `.sarathi/tasks/` in your project root. That persistence means you can inspect a task's phase-by-phase results long after it finishes and pick up exactly where it left off if it was paused or cancelled. The commands below cover the full task management surface from the CLI.
+
+## Task Lifecycle Storage
+
+Tasks are stored under `.sarathi/tasks/` and survive process restarts, cancellations, and machine reboots. The tasks pane in `sarathi tui` reads from the same directory and refreshes every 2 seconds, so CLI-started tasks appear there automatically.
+
+## Commands Overview
+
+| Command | What it does |
+|---------|-------------|
+| `sarathi list` | Show all persisted tasks with their current phase and last outcome |
+| `sarathi log <task_id>` | Show phase-by-phase results, agent names, outcomes, and evidence |
+| `sarathi status <task_id>` | Show graph progress, token usage, escalation summary, and budget |
+| `sarathi resume <task_id>` | Resume a paused or failed task from where it stopped |
+
+## `sarathi list` — Show All Tasks
+
+```bash
+sarathi list
+```
+
+Output:
+
+```
+Available tasks:
+- task-20260424-001
+- task-20260424-002
+```
+
+## `sarathi log` — Phase-by-Phase Results
+
+`sarathi log` shows the full execution trace for a task: which agent ran each phase, what outcome was recorded, how many retry iterations were needed, and any key evidence values.
+
+```bash
+sarathi log <task-id>
+```
+
+Output:
+
+```
+Task: task-20260424-001
+Phase Results:
+------------------------------------------------------------
+Phase              Agent       Outcome  Iterations Evidence
+Route              Marga       pass     0          complexity=medium
+Brainstorm         Vichara     pass     0          evidence=0.95
+Plan               Disha       pass     0          checkpoints=5
+Build              Pravaha     pass     1
+Verify             Nirnaya     pass     0
+Review             Nirnaya     pass     0
+```
+
+The agent names reflect Sarathi's Sanskrit-inspired role registry: Marga (Router), Vichara (Researcher), Disha (Planner), Pravaha (Executor), and Nirnaya (Reviewer).
+
+## `sarathi status` — Graph Progress and Budget
+
+`sarathi status` gives you a live snapshot of where a task stands in its execution graph, including node counts, token usage, and any pending escalations.
+
+```bash
+sarathi status <task-id>
+```
+
+Output:
+
+```
+Task: task-20260424-001
+Complexity: medium
+Current Phase: Review
+Task Graph: 3 completed, 2 pending, 5 total
+Next Node: verify-config - Verify config files
+Last Completed Node: build-core (attempts: 1)
+```
+
+The task graph snapshot includes the following node-state fields:
+
+| Field | Meaning |
+|-------|---------|
+| `ready_nodes` | Nodes whose dependencies are satisfied and can be dispatched now |
+| `active_nodes` | Nodes currently being executed |
+| `blocked_nodes` | Nodes waiting on an upstream dependency |
+| `waiting_human_nodes` | Nodes paused for human approval before proceeding |
+| `fan_out_ready_nodes` | Fanout child nodes ready to dispatch in parallel |
+| `fan_in_nodes` | Synthesize nodes waiting for all fanout siblings to finish |
+| `coordination_state` | Overall orchestration state of the graph |
+
+## `sarathi resume` — Resume a Paused or Failed Task
+
+If a task is paused (for budget, a human-approval gate, or a cancellation) or has failed mid-run, `sarathi resume` picks it up from the last completed phase:
+
+```bash
+sarathi resume <task-id>
+```
+
+You can also resume from the TUI by pressing `u` in the task panel, or by running `/cancel` in chat (which stops after the current phase and leaves the task resumable).
+
+## Task Cancellation
+
+Cancellation is cooperative. When you cancel a task — via `/cancel` in the TUI chat, the `c` key in the task panel, or by stopping the `sarathi run` process — Sarathi waits until the current phase finishes before stopping. It never abandons a phase mid-call.
+
+The engine also enforces a **wall-clock cap of 30 minutes** by default between lifecycle phases. If a phase boundary check finds the cap has been exceeded, the task is paused automatically and can be resumed.
+
+A phase that hangs mid-call (inside a provider subprocess) is bounded separately by the provider CLI's own subprocess timeout.
+
+<Note>
+  Cancelled and paused tasks are fully resumable — partial runs are preserved in `.sarathi/tasks/`. No work is lost. Use `sarathi resume <task-id>` or press `u` in the TUI task panel to continue from the last completed phase.
+</Note>
+
+<Tip>
+  Use `sarathi tui` for live monitoring. The task panel refreshes every 2 seconds, shows per-phase results, and gives you a live tail of the phase transition log — equivalent to running `sarathi status` repeatedly but without the manual polling. Press `Ctrl+T` to toggle between the chat view and the task panel at any time.
+</Tip>

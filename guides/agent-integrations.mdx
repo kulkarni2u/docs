@@ -1,0 +1,176 @@
+---
+title: "Attach Sarathi to Claude, Copilot, Codex, and OpenCode"
+sidebarTitle: "Agent Integrations"
+description: "Attach the Sarathi skill pack to Claude Code, GitHub Copilot, Codex CLI, and OpenCode so agents can trigger the full policy-backed lifecycle."
+---
+
+Sarathi ships a portable skill pack — `skill/SKILL.md` — that any supported agent host can attach. Once attached, you invoke the `/sarathi` command inside the agent to run the full policy-backed lifecycle: Route → Brainstorm → Plan → Build → Verify → Review → Learn, with sub-agent dispatch, dynamic graph execution, and the learn-evolve loop all wired in.
+
+## Skill pack layout
+
+The skill pack lives in three locations inside the Sarathi repo:
+
+| Path | Purpose |
+|------|---------|
+| `skill/SKILL.md` | The portable skill definition your agent host reads |
+| `skill/policy-pack/` | EXAMPLE and TEMPLATE policy packs for bootstrapping new projects |
+| `skill/reference/` | Policy reference docs the skill reads at runtime |
+
+Copy or symlink the `skill/` folder to the directory your agent product expects, then follow the agent-specific steps below.
+
+## Attaching the skill
+
+<Tabs>
+  <Tab title="Claude Code">
+    Copy or symlink the `skill/` folder to the `.claude/skills/sarathi/` directory inside your project, then register it in your Claude Code settings:
+
+    ```bash
+    # From the root of the repo you are working in
+    cp -r /path/to/Sarathi/skill .claude/skills/sarathi
+
+    # Or symlink to avoid keeping a separate copy
+    ln -s /path/to/Sarathi/skill .claude/skills/sarathi
+    ```
+
+    To make Sarathi available globally across all Claude Code projects, place the skill in your user-level Claude directory:
+
+    ```bash
+    ln -s /path/to/Sarathi/skill ~/.claude/skills/sarathi
+    ```
+
+    After placing the skill, register it in your `.claude/` settings so Claude Code discovers it at session start. Claude Code picks up the skill from `.claude/skills/sarathi/SKILL.md` automatically once the directory is in place.
+
+    You can also expose Sarathi as an MCP server so Claude Code can invoke tasks, check status, and manage policy proposals as native tools:
+
+    ```bash
+    pip install -e ".[mcp]"
+    claude mcp add sarathi -- sarathi-mcp
+    ```
+  </Tab>
+  <Tab title="GitHub Copilot">
+    Symlink the `skill/` folder into your global Copilot skills directory, then add the Sarathi agent entry to your repository's `AGENTS.md`:
+
+    ```bash
+    git clone https://github.com/kulkarni2u/Sarathi.git
+    cd Sarathi
+    python3 -m pip install -e .
+    ln -s "$(pwd)/skill" "$HOME/.copilot/skills/sarathi"
+    ```
+
+    Register the Sarathi agent in your `AGENTS.md` using the canonical entry from `skill/SKILL.md`:
+
+    ```yaml
+    - name: sarathi
+      description: "Sarathi workflow orchestration for complex development tasks."
+      trigger:
+        when: "the task requires a structured planning, build, verify, review, and learn workflow"
+      command: |
+        cd /path/to/Sarathi
+        sarathi run "{{task_description}}" --policy-pack ./policy-pack --dry-run [--ncp] [--ncp-mode direct|mcp] [--ncp-router]
+    ```
+
+    For repo-local use, place the skill under the repository's Copilot skills path. For org-wide use, add it to your shared agent bundle instead.
+  </Tab>
+  <Tab title="Codex CLI">
+    Place the skill at the user-level Codex skills path for global availability, or inside the workspace for project-scoped use:
+
+    ```bash
+    # Global install
+    cp -r /path/to/Sarathi/skill ~/.codex/skills/sarathi
+
+    # Or symlink
+    ln -s /path/to/Sarathi/skill ~/.codex/skills/sarathi
+    ```
+
+    ```bash
+    # Workspace-scoped install
+    cp -r /path/to/Sarathi/skill .codex/skills/sarathi
+    ln -s /path/to/Sarathi/skill .codex/skills/sarathi
+    ```
+
+    Codex reads the skill from `SKILL.md` inside that directory. Once in place, Sarathi's `/sarathi` command is available in any Codex session that picks up the skill directory.
+  </Tab>
+  <Tab title="OpenCode">
+    Place the skill at the user-level OpenCode skills path for global availability, or inside the workspace for project-scoped use:
+
+    ```bash
+    # Global install
+    cp -r /path/to/Sarathi/skill ~/.opencode/skills/sarathi
+
+    # Or symlink
+    ln -s /path/to/Sarathi/skill ~/.opencode/skills/sarathi
+    ```
+
+    ```bash
+    # Workspace-scoped install
+    cp -r /path/to/Sarathi/skill .opencode/skills/sarathi
+    ln -s /path/to/Sarathi/skill .opencode/skills/sarathi
+    ```
+
+    OpenCode reads the skill from `SKILL.md` inside that directory. The provider bridge for OpenCode starts a local `opencode serve` session and reads the SSE stream for responses — no additional configuration is needed beyond the skill placement.
+  </Tab>
+</Tabs>
+
+## Triggering the lifecycle
+
+After attaching the skill, use the `/sarathi` command inside your agent to start the policy-backed lifecycle for a task. The agent reads your project's `policy-pack/`, classifies complexity, and walks the 12-phase chain automatically.
+
+### When to use `/sarathi`
+
+Use `/sarathi` when:
+
+- **Building features that need systematic execution** — the lifecycle enforces a spec-approved brainstorm before any code is written
+- **Tasks require complex multi-phase workflows** — Route, Plan, Build, Verify, and Review all run in sequence with evidence-weighted gates between them
+- **You need sub-agent orchestration with explore/execute dispatch** — Sarathi dispatches Vichara for research and Pravaha for execution as separate sub-agents
+- **You want learn-evolve to improve over time** — the Learn phase feeds outcomes into the Evolver, which generates policy proposals when signals drift
+
+## Multi-worker execution
+
+To scale subtask dispatch across multiple processes — useful for large task graphs with parallel work units — start one or more workers pointing at the shared database. This requires a source or editable install of Sarathi (`pip install -e .`):
+
+```bash
+python -m src.service.worker --db .sarathi/sarathi.db
+```
+
+Each worker atomically claims one ready subtask, dispatches it through the same provider machinery the HTTP API uses, and records the result. Run this command in as many terminals (or machines sharing the same database and workspace) as you need. Pass `--once` for a single-pass run in CI, and `--worker-id` to assign a stable identity to each process.
+
+## Provider configuration
+
+Which model or CLI backs each dispatch is controlled by `model-routing.md` in your policy pack. Sarathi supports the following providers out of the box:
+
+| Provider | How Sarathi calls it |
+|----------|---------------------|
+| `local` | Deterministic built-in adapter (default for dry-runs and tests) |
+| `claude` | Native `claude -p --output-format json` bridge |
+| `codex` | Native `codex exec --skip-git-repo-check` bridge |
+| `copilot` | `gh copilot` bridge (requires `gh auth login`) |
+| `opencode` | HTTP bridge via `opencode serve`; reads the SSE stream |
+| Custom | Any executable that reads Sarathi JSON from stdin and returns normalized JSON on stdout |
+
+To wire a provider in your policy pack (requires a source or editable install — `pip install -e .`):
+
+```yaml
+# policy-pack/model-routing.md
+provider: claude
+providers:
+  claude:
+    type: command
+    command: "python3 -m src.runtime.providers.cli_bridge --provider claude --path /path/to/claude --workspace-root ."
+    timeout_seconds: 300
+  copilot:
+    type: command
+    command: "python3 -m src.runtime.providers.cli_bridge --provider copilot --path /path/to/gh --workspace-root ."
+    timeout_seconds: 300
+```
+
+Replace `/path/to/claude` and `/path/to/gh` with the actual paths to the `claude` and `gh` executables on your machine (for example, the output of `which claude` and `which gh`).
+
+Provider tool permissions are declared in `policy-pack/permissions.md` and written as native config files by `sarathi init` — `.claude/settings.json`, `~/.codex/config.yaml`, and `opencode.json` — so no runtime permission-bypass flags are needed.
+
+<Note>
+  When you want the dispatched task to benefit from persistent cross-session memory, pass `--ncp` in the agent command. For example, the Copilot agent entry in `AGENTS.md` includes `[--ncp]` as an optional flag. See the [NCP Integration guide](/guides/ncp-integration) for setup instructions.
+</Note>
+
+<Tip>
+  Keep one `policy-pack/` per repository, generated by `sarathi init .` in that repo's root. The `skill/policy-pack/` directory inside the Sarathi repo is a template only — it is not meant to be the live policy pack for your project. Having a single authoritative pack per repo ensures that complexity thresholds, escalation budgets, and model routing are consistent across every run in that codebase.
+</Tip>

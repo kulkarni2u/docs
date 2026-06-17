@@ -1,0 +1,69 @@
+---
+title: "Sarathi Task Lifecycle: 12 Phases From Route to Learn"
+sidebarTitle: "Lifecycle"
+description: "Every Sarathi task walks a fixed 12-phase chain from ROUTE to LEARN, with explicit complexity-based skipping and a dynamic inner build graph."
+---
+
+Every task you run through Sarathi follows the same fixed sequence of 12 phases — from the initial **Route** that classifies your task all the way to **Learn**, which feeds the outcome back into your policy pack. This static outer spine is what makes Sarathi auditable: no matter how complex or simple the work, the phase order never changes. The only static variation is complexity-based skipping, and even that is declared explicitly in your policy pack, not hidden inside the engine.
+
+## The 12 Phases
+
+Each phase has an entry gate (prerequisites it checks before starting), an exit gate expressed as a confidence threshold, and a fixed set of outputs that the next phase depends on.
+
+| Phase | Purpose | Confidence Gate |
+|---|---|---|
+| **ROUTE** | Classifies the task (complexity, type) and selects the workflow path. Compiles the HarnessConfig. | 0.7 |
+| **BRAINSTORM** | Explores at least two distinct approaches with pros, cons, and risk assessments before any commitment. | 0.6 |
+| **PLANNING_ADVISOR** | Provides additional planning scaffolding for HIGH complexity tasks only — validates plan structure, dependencies, and parallelization opportunities. | 0.7 |
+| **PLAN** | Produces the actionable implementation roadmap: checkpoint list, dependency map, and rollback plan. Also generates the dynamic task graph that BUILD will execute. | 0.8 |
+| **BUILD** | Executes each checkpoint in the task graph with TDD discipline. Parallel sub-agents handle independent checkpoints concurrently. | 0.9 |
+| **VERIFY** | Runs the build/test/debug loop with auto-recovery. Escalates when retry budgets or severity thresholds defined in `escalation.md` are exceeded. | 0.85 |
+| **REVIEW** | Runs per-unit parallel spec compliance and code quality checks. Hard-stops after 5 rounds and presents an escalation bundle for human decision. | 0.8 |
+| **TASK_TRACKING** | Updates the task manifest, resolves blockers using the C+D hybrid protocol (options menu + background unblock), and keeps sibling tasks moving. | 0.7 |
+| **RISK_CHECK** | Runs a devil's advocate dispatch to surface concerns. Non-blocking — it flags risks without halting execution. | 0.75 |
+| **ELEGANCE** | Attempts auto-fix of style and convention violations before the build loop. Blocks only if the auto-fix itself fails. | 0.6 |
+| **PHASE_LOG** | Records a minimal tabular audit trail of every phase transition, outcome, and key decision for the full task run. | 0.9 |
+| **LEARN** | Post-flight introspection: documents patterns and failures in `learnings.md`, detects recurring patterns, and generates policy proposals when quality signals deviate from baselines. | 0.8 |
+
+## Complexity-Based Skipping
+
+Sarathi uses the complexity classification from ROUTE to skip phases that would add overhead without value. Skipping rules are declared in your `complexity.md` policy file, so they are explicit and auditable.
+
+| Complexity | Phases Skipped |
+|---|---|
+| **LOW** | PLANNING_ADVISOR, RISK_CHECK |
+| **MEDIUM** | PLANNING_ADVISOR |
+| **HIGH** | Nothing skipped — all 12 phases run |
+
+## Phase Transition Rules
+
+Every phase produces one of three outcomes that determine what happens next:
+
+| Outcome | Meaning | Engine Action |
+|---|---|---|
+| **PASS** | Exit gate confidence threshold met, all required evidence collected. | Transition to the next phase in the chain. |
+| **DRIFT** | Evidence was collected but confidence fell below threshold — the work drifted from the requirement. | Re-execute the current phase with corrections applied. |
+| **BLOCKED** | A hard blocker was encountered that the engine cannot resolve on its own. | Escalate to human review; the task pauses and stays resumable. |
+
+A phase can also emit a `next_phase_override` to redirect the chain, or `pause_execution` to suspend for human approval. If the TrustGate blocks the task after ROUTE (when NCP is enabled), the engine jumps directly to LEARN.
+
+## Dynamic Inner Graph
+
+The phase *order* is static, but the *work inside each phase* is dynamically composed. During PLAN, the engine generates a **task graph** — a directed graph of typed nodes that represents the full implementation work. BUILD then executes that graph, dispatching nodes to providers and wiring results between them.
+
+Six node types drive how the graph is shaped at plan time:
+
+| Node Type | Role |
+|---|---|
+| **CLASSIFY** | Reads a classification output at runtime and injects the matching downstream branch node into the graph. |
+| **FANOUT** | Spawns N parallel `EXECUTE` branches. Each branch receives its own dispatch and runs concurrently. |
+| **SYNTHESIZE** | Merges the outputs from N upstream FANOUT branches into a single consolidated result. |
+| **JUDGE** | Evaluates competing outputs from multiple upstream nodes and selects or scores the best one. Used for adversarial verification and tournament selection. |
+| **EXECUTE** | The default single work unit — dispatched to a provider, returns an artifact. |
+| **LOOP_GATE** | Re-runs its child subgraph until a declared stop condition becomes falsy or `max_iterations` is reached. |
+
+Which patterns are allowed to inject nodes at runtime is controlled by your `workflow-patterns.md` policy file. You can disable specific patterns (for example, turning off `tournament` in production) without changing the graph declarations themselves.
+
+<Note>
+The phase order is fixed by the engine and cannot be rearranged at runtime. This is intentional — it makes every task run policy-auditable end to end. What changes between tasks is which phases are skipped (declared in `complexity.md`) and what work the dynamic inner graph performs inside each phase.
+</Note>

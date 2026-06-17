@@ -1,0 +1,82 @@
+---
+title: "Review and Apply Sarathi Policy Proposals to Your Pack"
+sidebarTitle: "Policy Proposals"
+description: "Use sarathi proposals to list, accept, or reject suggestions the LEARN phase generates when quality signals deviate from your policy pack baselines."
+---
+
+After every completed task, Sarathi's LEARN phase extracts quality signals from real phase artifacts and compares them against per-task-class baselines. When any signal deviates from its baseline by more than 10%, Sarathi generates a proposal that suggests a concrete change to one of your policy pack files. Over time, accepting these proposals is how your policy pack hardens from measured execution data rather than guesswork.
+
+## What Triggers a Proposal
+
+The LEARN phase extracts the following quality signals from the task's phase artifacts:
+
+| Signal | Extracted from |
+|--------|---------------|
+| `test_pass_rate` | VERIFY `command_succeeded`; falls back to `coverage / 100` |
+| `blast_radius` | `1.0 − review_score` from the REVIEW `review_verdict` |
+| `accuracy` / `relevance` | REVIEW `review_verdict.score` |
+| `token_cost` | Sum of `dispatch_usage.total_tokens` across all phases |
+| `latency` | `assembled_at → now` in milliseconds |
+| `rollback_triggered` | Any phase with `recovery_actions` or `rollback_triggered` artifact |
+
+If a signal deviates from the stored baseline for that task class by more than 10%, the Evolver creates a proposal pointing at the policy file most relevant to that signal — for example, a repeated Verify failure pattern would produce a proposal targeting `commands.md`, while a token overage would target `escalation.md`.
+
+## Listing Pending Proposals
+
+```bash
+sarathi proposals
+```
+
+Output:
+
+```
+Policy Proposals: 2
+- Add verify failure recovery guidance -> commands.md
+  Confidence: 0.70
+  Rationale: Verify recorded 3 repeated failure signal(s).
+```
+
+Each proposal shows the suggested target file, the Evolver's confidence score, and the rationale derived from execution data.
+
+## Accepting a Proposal
+
+Accepting a proposal appends it to the relevant policy file in your policy pack:
+
+```bash
+sarathi proposals --accept <proposal_id>
+```
+
+To target a specific policy pack rather than the one Sarathi discovers automatically:
+
+```bash
+sarathi proposals --policy-pack ./policy-pack --accept <proposal_id>
+```
+
+The proposal content is appended to the appropriate file (such as `commands.md` or `escalation.md`). After accepting, run `sarathi validate ./policy-pack` to confirm the updated file still satisfies the engine's contract.
+
+## Rejecting a Proposal
+
+If a proposal does not apply to your project, reject it with a reason:
+
+```bash
+sarathi proposals --reject <proposal_id> --reason "Already covered by lint auto-fix policy"
+```
+
+The rejection reason is recorded alongside the proposal for future reference — it informs the Evolver so similar proposals are weighted differently in subsequent runs.
+
+## Managing Proposals in the TUI
+
+In the `sarathi tui` task panel, press `p` to open the pending proposals list. From there:
+
+- Press `a` to accept the selected proposal — it is appended to its policy file immediately.
+- Press `x` to reject the selected proposal — you will be prompted for a reason.
+
+The same proposals surface is also accessible from the chat view: `/context <task_id>` attaches a task's status (including any proposals it generated) to the conversation.
+
+<Tip>
+  After completing a high-complexity task — especially an architecture refactor or a multi-service change — run `sarathi proposals` before starting the next task. High-complexity tasks generate the richest quality signal data and therefore the most actionable proposals. Accepting them before the next run means the updated policy is active from the first phase.
+</Tip>
+
+<Note>
+  Rejected proposals are not discarded — Sarathi records the rejection reason in the persisted proposal record. This history helps the Evolver avoid generating the same proposal repeatedly and gives you an audit trail of policy decisions over time.
+</Note>

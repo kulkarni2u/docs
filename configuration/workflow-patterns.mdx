@@ -1,0 +1,99 @@
+---
+title: "Enable and Configure Sarathi's Dynamic Workflow Patterns"
+sidebarTitle: "Workflow Patterns"
+description: "Enable and tune Sarathi's six dynamic workflow patterns — FANOUT, CLASSIFY, JUDGE, Generate-and-Filter, Tournament, and Loop-Until-Done."
+---
+
+Sarathi's task execution has two layers: a fixed outer spine of 12 phases that always runs in the same order, and a dynamic inner graph that the PLAN phase constructs and BUILD executes. The inner graph's shape is determined by **workflow patterns** — named strategies that control how work units are structured, parallelized, verified, and retried. You declare which patterns are active and how they behave in `policy-pack/workflow-patterns.md`, one file per policy pack.
+
+<Note>
+`workflow-patterns.md` is only generated automatically when you run `sarathi init --ncp`. If you initialized your policy pack without the `--ncp` flag, create this file manually in your `policy-pack/` directory to enable dynamic patterns.
+</Note>
+
+## Pattern overview
+
+| Pattern | Node type(s) | What it does | Key parameters |
+|---------|-------------|-------------|----------------|
+| `classify_and_act` | `CLASSIFY` | Routes the task to typed downstream branches at runtime based on task class. Always on — used by the Route phase. | _(none; always enabled)_ |
+| `fanout_and_synthesize` | `FANOUT` / `SYNTHESIZE` | Spawns N parallel child work units and merges their results into a single synthesized output. | `max_branches` |
+| `adversarial_verification` | `JUDGE` | Runs independent verifier nodes that vote on output quality. The task passes only when enough verifiers agree. | `verifier_count`, `pass_threshold` |
+| `generate_and_filter` | `EXECUTE` + `JUDGE` | Runs N generators in parallel, scores each output, and filters out results below the minimum score threshold. | `generator_count`, `min_score` |
+| `tournament` | `JUDGE` | Selects the best output from multiple candidates through successive judge rounds. | `attempts`, `judge_rounds` |
+| `loop_until_done` | `LOOP_GATE` | Retries a work unit until a declared stop condition is met or the iteration limit is reached. | `max_iterations`, `condition_key` |
+
+## Full `workflow-patterns.md` example
+
+The following YAML is the complete pattern configuration from the Sarathi EXAMPLE policy pack. Copy it into your own `policy-pack/workflow-patterns.md` and toggle patterns on or off as needed.
+
+```yaml
+patterns:
+
+  # Classify-And-Act — always on; used by the Route phase.
+  classify_and_act:
+    enabled: true
+
+  # Fanout-And-Synthesize — on for HIGH complexity tasks.
+  fanout_and_synthesize:
+    enabled: true
+    max_branches: 3
+
+  # Adversarial Verification — independent review before shipping.
+  adversarial_verification:
+    enabled: true
+    verifier_count: 2
+    pass_threshold: 2
+
+  # Generate-And-Filter — off; enable for creative / design tasks.
+  generate_and_filter:
+    enabled: false
+    generator_count: 4
+    min_score: 0.7
+
+  # Tournament — off; enable when you want best-of-N selection.
+  tournament:
+    enabled: false
+    attempts: 4
+    judge_rounds: 2
+
+  # Loop-Until-Done — on; used by the Verify phase auto-recovery.
+  loop_until_done:
+    enabled: true
+    max_iterations: 5
+    condition_key: new_findings
+```
+
+## When to enable each pattern
+
+### `fanout_and_synthesize`
+
+Enable this pattern for **HIGH complexity tasks** where the work can be broken into genuinely parallel subtasks — for example, a cross-cutting refactor that touches multiple independent modules, or a feature that requires simultaneous changes to a frontend, backend, and data layer. Each branch runs as an independent work unit; the SYNTHESIZE node merges all branch outputs into a unified result before the BUILD phase continues.
+
+Set `max_branches` to the maximum number of parallel branches you want to allow. Larger values increase parallelism but also increase token spend per task.
+
+<Warning>
+Without NCP enabled (`--ncp-router`), FANOUT branches receive no whispered context from their parent node. Each branch starts without knowledge of what other branches are doing. Enable NCP if your branches need to coordinate or share intermediate findings.
+</Warning>
+
+### `adversarial_verification`
+
+Enable this pattern for **security-sensitive changes** or any work where independent confirmation matters before shipping. Sarathi spins up `verifier_count` independent JUDGE nodes that each evaluate the output separately. The task passes only when at least `pass_threshold` verifiers agree on a passing verdict.
+
+The EXAMPLE configuration requires both of two verifiers to agree (`verifier_count: 2, pass_threshold: 2`). For a looser majority-rules approach on larger panels, set `pass_threshold` to a value lower than `verifier_count`.
+
+### `loop_until_done`
+
+Enable this pattern for **Verify phase auto-recovery** — the most common use case. When tests fail, the LOOP_GATE node re-enters the fix-and-verify cycle until either the `condition_key` signals completion (for example, `new_findings` drops to zero) or `max_iterations` is reached. This lets Sarathi self-heal minor test failures without requiring human intervention for each retry.
+
+Set `max_iterations` conservatively: a loop that runs too many times can exhaust your token budget. The `escalation.md` `budget.max_total_tokens` ceiling will pause the task if spend gets too high regardless.
+
+### `tournament`
+
+Enable this pattern for **creative or design tasks** where multiple valid implementations exist and you want to select the strongest one rather than accepting the first acceptable output. Sarathi generates `attempts` candidate solutions and runs them through `judge_rounds` of elimination, selecting the winner based on judge scores.
+
+### `generate_and_filter`
+
+Enable this pattern when you want **quality-gated generation** — produce several candidates, score each one, and discard those that fall below `min_score`. Unlike the tournament, all surviving candidates are kept (not just one winner), making this useful for building a shortlist rather than selecting a single best output.
+
+### `classify_and_act`
+
+This pattern is always enabled and cannot be disabled. It is used by the Route phase to dispatch tasks into typed branches based on task class. You do not need to configure it explicitly unless you want to override default branch behavior.

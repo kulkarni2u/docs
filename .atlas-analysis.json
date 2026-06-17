@@ -1,0 +1,117 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Sarathi",
+  "projectDescription": "Sarathi is a policy-backed harness engine for AI-assisted software delivery — a CLI and Python framework that enforces a 12-phase task lifecycle, pre-declares permissions and budgets before every model call, and evolves its own policy from measured execution outcomes.",
+  "theme": "aspen",
+  "primaryColor": "#5B4CF5",
+  "lightColor": "#EEF0FF",
+  "darkColor": "#1A1340",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/lifecycle",
+              "concepts/policy-packs",
+              "concepts/harness-engine",
+              "concepts/task-classes"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/init-project",
+              "guides/running-tasks",
+              "guides/task-management",
+              "guides/policy-proposals",
+              "guides/ncp-integration",
+              "guides/agent-integrations"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/policy-pack-reference",
+              "configuration/model-routing",
+              "configuration/workflow-patterns",
+              "configuration/permissions"
+            ]
+          },
+          {
+            "group": "Interfaces",
+            "pages": [
+              "interfaces/terminal-ui",
+              "interfaces/mcp-server",
+              "interfaces/python-api"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "CLI Reference",
+            "pages": [
+              "reference/cli-overview",
+              "reference/cli-init",
+              "reference/cli-run",
+              "reference/cli-status",
+              "reference/cli-proposals"
+            ]
+          },
+          {
+            "group": "Troubleshooting",
+            "pages": [
+              "troubleshooting/common-issues",
+              "troubleshooting/provider-errors"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "12-phase task lifecycle (Route → Brainstorm → Plan → Build → Verify → Review → Learn)",
+    "Policy packs — markdown-based, version-controlled behavior contracts",
+    "Harness Engine — pre-declares context scope, permissions, and budget before every model call",
+    "Self-improvement via LEARN phase: policy proposals generated from measured outcomes",
+    "Dynamic workflow patterns: FANOUT, CLASSIFY, JUDGE, LOOP, Tournament",
+    "Multi-provider support: Claude, Codex, Copilot, OpenCode, or custom executables",
+    "Terminal UI (TUI) with live task monitoring, chat interface, and policy review",
+    "MCP server for native integration with Claude Code and other MCP clients",
+    "NCP (Neural Context Protocol) integration for persistent cross-session memory",
+    "Task complexity classification driving automatic phase skipping and agent selection"
+  ],
+  "publicApiSurface": [
+    "sarathi init [path] [--ncp]",
+    "sarathi validate <policy-pack-path> [--verbose]",
+    "sarathi run <description> --policy-pack <path> [--dry-run] [--complexity low|medium|high] [--ncp|--no-ncp]",
+    "sarathi list",
+    "sarathi log <task_id>",
+    "sarathi status <task_id>",
+    "sarathi resume <task_id>",
+    "sarathi proposals [--accept <id>] [--reject <id> --reason <text>] [--policy-pack <path>]",
+    "sarathi agents",
+    "sarathi reuse",
+    "sarathi tui [--task <id>] [--workspace <path>]",
+    "sarathi-mcp (MCP stdio server)",
+    "from src.engine import Engine, TaskContext, Complexity, Phase",
+    "from src.harness import HarnessConfig, measure_outcome, resolve_agent_binding",
+    "from src.task_class import TaskClass, classify_task_class",
+    "from src.permissions import build_permission_scope",
+    "from src.runtime import get_agent_role, list_agent_roles",
+    "MCP tools: run_task, task_status, resume_task, list_tasks, task_log, list_proposals, accept_proposal, reject_proposal, validate_policy_pack"
+  ]
+}

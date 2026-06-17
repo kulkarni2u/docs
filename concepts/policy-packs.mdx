@@ -1,0 +1,136 @@
+---
+title: "Sarathi Policy Packs: Behavior Contracts for AI Agents"
+sidebarTitle: "Policy Packs"
+description: "Version-controlled markdown files that declare project-specific behavior: complexity rules, escalation budgets, model routing, and command configuration."
+---
+
+A policy pack is a directory of plain markdown files that tells Sarathi exactly how to behave for a specific project or repository. Rather than embedding domain knowledge in the engine, Sarathi keeps all project-specific behavior — how tasks are classified, which commands to run, when to escalate, which models to use — in human-readable, version-controlled files that you own. This means your team can review, audit, and evolve the rules that govern your AI-assisted delivery pipeline just like any other source artifact.
+
+## Directory Structure
+
+Running `sarathi init .` in your project creates the following policy pack:
+
+```text
+policy-pack/
+├── complexity.md        # Complexity triggers and classification rules
+├── conventions.md       # Coding standards and style guides
+├── commands.md          # Build and test commands
+├── review.md            # Review criteria and evidence requirements
+├── escalation.md        # Retry budgets and token budgets
+├── model-routing.md     # Provider and model routing
+├── skills.md            # Skill registry and routing rules
+├── task-tracking.md     # Task tracking configuration
+├── permissions.md       # Provider tool allowlists
+└── workflow-patterns.md # Dynamic workflow pattern configuration
+```
+
+## Policy Pack Files
+
+Each file governs a distinct concern. The engine reads them at the start of every task run.
+
+| File | Purpose |
+|---|---|
+| `complexity.md` | Declares the triggers that classify a task as LOW, MEDIUM, or HIGH, including file-count thresholds, keyword lists, and which phases to skip per tier. |
+| `conventions.md` | Coding standards, style rules, TDD mode, brainstorming protocol, and elegance criteria that the Build and Elegance phases must follow. |
+| `commands.md` | Shell commands for building and testing the project. The Verify phase only executes these when `SARATHI_EXEC_COMMANDS=1` is set. |
+| `review.md` | Maximum review rounds, minimum coverage targets, hard-stop thresholds, and the evidence requirements the Review phase must satisfy. |
+| `escalation.md` | Retry budgets per phase, severity thresholds for blocking vs. warning, auto-fix attempt limits, and the total token budget for the task. |
+| `model-routing.md` | Which provider (e.g. `local`, `claude`, `codex`) handles dispatched work, with optional per-phase overrides. |
+| `skills.md` | Pattern detection thresholds for the Learn phase and the evolution confidence threshold that triggers a policy proposal. |
+| `task-tracking.md` | Task manifest format, checkpoint requirements, dependency tracking mode, block resolution options, and log verbosity. |
+| `permissions.md` | Provider-native tool allowlists written as native config files by `sarathi init` (e.g. `.claude/settings.json`, `~/.codex/config.yaml`). No runtime bypass flags are used. |
+| `workflow-patterns.md` | Which dynamic workflow patterns (FANOUT, CLASSIFY, JUDGE, etc.) are enabled, with per-pattern parameters like `max_branches` and `verifier_count`. |
+
+## Example: complexity.md
+
+This file controls how ROUTE classifies incoming tasks and which phases each tier skips.
+
+```yaml
+complexity_triggers:
+  low:
+    - single file change
+    - documentation update
+    - configuration tweak
+  medium:
+    - multi-file change
+    - new feature slice
+    - bug fix with tests
+  high:
+    - cross-cutting refactor
+    - schema or API migration
+    - security-sensitive change
+
+classification_thresholds:
+  low_max_files: 1
+  medium_max_files: 5
+  keywords_high:
+    - migration
+    - refactor
+    - security
+    - infra
+
+skip_rules:
+  low:
+    - PlanningAdvisor
+    - RiskCheck
+  medium:
+    - PlanningAdvisor
+```
+
+## Example: escalation.md
+
+This file sets the guardrails for how far the engine will try to auto-recover before pausing for human input. The `max_total_tokens` budget is a hard ceiling: when accumulated token usage across all phases reaches it, the task pauses cleanly and stays resumable via `sarathi resume`.
+
+```yaml
+retry_budgets:
+  verify: 2
+  review: 1
+
+severity_thresholds:
+  block_on: high
+  warn_on: medium
+
+auto_fix:
+  attempts: 1
+  allowed_phases:
+    - Verify
+    - Elegance
+
+auto_fix_attempts: 1
+
+auto_fix_policies:
+  lint: auto
+  formatting: auto
+  logic: human_review
+
+budget:
+  max_total_tokens: 200000
+  warn_ratio: 0.8
+  on_exhausted: pause
+```
+
+## Generating and Validating Your Policy Pack
+
+**Generate** a complete policy pack for any project in one command:
+
+```bash
+sarathi init .
+```
+
+Sarathi inspects your repository, detects language, framework, and build tools, and fills in sensible defaults. It only creates files that are missing — existing policy files are never overwritten.
+
+**Validate** a policy pack to check for drift between what the engine expects and what your pack declares:
+
+```bash
+sarathi validate ./policy-pack
+```
+
+Add `--verbose` for a full diff of any PASS/DRIFT/TODO findings:
+
+```bash
+sarathi validate ./policy-pack --verbose
+```
+
+<Tip>
+Keep one policy pack per repository, committed alongside your source code. This makes your AI delivery behavior as reviewable as any other configuration — you can diff it in pull requests, roll it back in git, and audit exactly what rules were active when a task ran.
+</Tip>
